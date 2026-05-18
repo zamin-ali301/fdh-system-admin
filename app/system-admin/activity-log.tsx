@@ -1,0 +1,846 @@
+// app/system-admin/activity-log.tsx
+import { Ionicons } from "@expo/vector-icons";
+import AsyncStorage from "@react-native-async-storage/async-storage";
+import { useRouter } from "expo-router";
+import React, { useCallback, useEffect, useState } from "react";
+import {
+  ActivityIndicator,
+  Image,
+  Modal,
+  Platform,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  View,
+} from "react-native";
+import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
+import ProfileSwitcher from "../../components/ProfileSwitcher";
+import { useLang } from "../../context/LangContext";
+
+// ── Types ──────────────────────────────────────────────────────────────
+interface ActivityLogEntry {
+  id: string;
+  userName: string;
+  roleName: string;
+  actionSummary: string;
+  targetSummary: string;
+  requestIp: string;
+  dateTime: string;
+  status: string;
+}
+
+// ── Constants ──────────────────────────────────────────────────────────
+const NAV_SIDEBAR_WIDTH    = 260;
+const FILTER_SIDEBAR_WIDTH = 260;
+const PAGE_SIZE            = 50;
+const API_BASE             = "http://68.178.167.169/fdh";
+const FDH_USERNAME         = "RetroSA12";
+const FDH_PASSWORD         = "Test1234@";
+const FDH_ROLE             = "System Admin";
+
+const NAV_ITEMS = [
+  { label: "Home",                icon: "home-outline",             route: "/system-admin/home" },
+  { label: "Create Account",      icon: "person-add-outline",       route: "/system-admin/create-account" },
+  { label: "Discounts",           icon: "pricetag-outline",         route: "/system-admin/discounts" },
+  { label: "Block Users",         icon: "ban-outline",              route: "/system-admin/block-users" },
+  { label: "Delete Patient",      icon: "person-remove-outline",    route: "/system-admin/delete-patient" },
+  { label: "Permanently Delete",  icon: "trash-outline",            route: "/system-admin/perm-delete" },
+  { label: "Activity Log",        icon: "list-outline",             route: "/system-admin/activity-log" },
+  { label: "OTP Bypass",          icon: "shield-half-outline",      route: "/system-admin/otp-bypass" },
+  { label: "Withdrawal Requests", icon: "cash-outline",             route: "/system-admin/withdrawals" },
+  { label: "Medical Cases",       icon: "medkit-outline",           route: "/system-admin/medical-cases" },
+  { label: "Reports",             icon: "bar-chart-outline",        route: "/system-admin/reports", hasChildren: true },
+  { label: "My Approvals",        icon: "checkmark-circle-outline", route: "/system-admin/approvals" },
+  { label: "Organizations",       icon: "business-outline",         route: "/system-admin/organizations" },
+  { label: "Hospital Group",      icon: "medical-outline",          route: "/system-admin/hospital-group" },
+  { label: "Access Rights",       icon: "key-outline",              route: "/system-admin/access-rights" },
+  { label: "Manage F-Pin",        icon: "lock-closed-outline",      route: "/system-admin/manage-fpin" },
+  { label: "Send FDH-Coins",      icon: "wallet-outline",           route: "/system-admin/send-coins" },
+];
+
+const NAV_BOTTOM = [
+  { label: "Settings", icon: "settings-outline",    route: "/system-admin/settings" },
+  { label: "Help",     icon: "help-circle-outline", route: "/system-admin/help" },
+  { label: "Logout",   icon: "log-out-outline",     route: "/logout", danger: true },
+];
+
+const SEARCH_IN_OPTIONS   = ["All Fields", "User Name", "Role Name", "Action", "Target", "IP"];
+const USER_ROLE_OPTIONS   = ["All Roles", "System Admin", "Group Admin", "Doctor", "Patient"];
+const ACTION_TYPE_OPTIONS = ["All Actions", "VIEW", "CREATE", "UPDATE", "DELETE"];
+
+const ACTION_COLORS: Record<string, { bg: string; text: string }> = {
+  VIEW:   { bg: "#FEF9C3", text: "#854D0E" },
+  CREATE: { bg: "#DCFCE7", text: "#166534" },
+  UPDATE: { bg: "#DBEAFE", text: "#1E40AF" },
+  DELETE: { bg: "#FEE2E2", text: "#991B1B" },
+};
+
+const getActionStyle = (action: string) => {
+  const key = Object.keys(ACTION_COLORS).find((k) => action.toUpperCase().includes(k));
+  return key ? ACTION_COLORS[key] : { bg: "#F3F4F6", text: "#374151" };
+};
+
+// ── Token helper ───────────────────────────────────────────────────────
+async function getOrFetchToken(): Promise<string | null> {
+  try {
+    const stored = await AsyncStorage.getItem("fdh_access_token");
+    if (stored) return stored;
+    const res = await fetch(`${API_BASE}/api/v1/Auth/Login`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "Accept": "application/json" },
+      body: JSON.stringify({
+        userName: FDH_USERNAME, password: FDH_PASSWORD, role: FDH_ROLE,
+        deviceType: "Android", fcmToken: "test-fcm-token-placeholder", imei: "", buildVersion: "",
+      }),
+    });
+    const json = await res.json();
+    const token = json?.data?.tokens?.accessToken ?? json?.accessToken ?? json?.token ?? null;
+    if (token) await AsyncStorage.setItem("fdh_access_token", token);
+    return token;
+  } catch { return null; }
+}
+
+// ──────────────────────────────────────────────────────────────────────
+export default function ActivityLogScreen() {
+  const router = useRouter();
+  const { colors, theme } = useLang();
+  const isDark = theme === "dark";
+
+  // Sidebar states
+  const [navOpen, setNavOpen]       = useState(false);   // right nav drawer
+  const [filterOpen, setFilterOpen] = useState(false);   // left filter drawer
+  const [switcherVisible, setSwitcherVisible] = useState(false);
+  const [activeRoute, setActiveRoute] = useState("/system-admin/activity-log");
+
+  // Filter states
+  const [activeTab, setActiveTab]           = useState<"system" | "fhir">("system");
+  const [searchIn, setSearchIn]             = useState("All Fields");
+  const [search, setSearch]                 = useState("");
+  const [userRole, setUserRole]             = useState("All Roles");
+  const [targetResource, setTargetResource] = useState("");
+  const [actionType, setActionType]         = useState("All Actions");
+  const [fromDate, setFromDate]             = useState("");
+  const [toDate, setToDate]                 = useState("");
+  const [includeDeleted, setIncludeDeleted] = useState(false);
+  const [consentValidated, setConsentValidated] = useState(false);
+  const [isEnabled, setIsEnabled]           = useState(false);
+
+  // Data states
+  const [data, setData]             = useState<ActivityLogEntry[]>([]);
+  const [loading, setLoading]       = useState(true);
+  const [error, setError]           = useState<string | null>(null);
+  const [page, setPage]             = useState(1);
+  const [totalCount, setTotalCount] = useState(0);
+
+  const s = styles(colors, isDark);
+
+  useEffect(() => { fetchLogs(1); }, [activeTab, includeDeleted]);
+
+  const fetchLogs = useCallback(async (pageNum: number) => {
+    try {
+      setLoading(true); setError(null);
+      const token = await getOrFetchToken();
+      if (!token) { setError("Could not authenticate."); return; }
+
+      const params = new URLSearchParams({
+        IncludeDeleted: String(includeDeleted),
+        Page: String(pageNum), PageSize: String(PAGE_SIZE),
+      });
+
+      const doFetch = (tok: string) =>
+        fetch(`${API_BASE}/api/v1/Log/system-activity?${params}`, {
+          method: "GET",
+          headers: { "Content-Type": "application/json", "Accept": "application/json", "Authorization": `Bearer ${tok}` },
+        });
+
+      let response = await doFetch(token);
+      if (response.status === 401) {
+        await AsyncStorage.removeItem("fdh_access_token");
+        const fresh = await getOrFetchToken();
+        if (!fresh) { setError("Authentication failed."); return; }
+        response = await doFetch(fresh);
+      }
+      if (!response.ok) throw new Error(`API ${response.status}`);
+      processJson(await response.json(), pageNum);
+    } catch (err: any) {
+      setError(err?.message ?? "Failed to fetch logs");
+    } finally {
+      setLoading(false);
+    }
+  }, [activeTab, includeDeleted]);
+
+  const processJson = (json: any, pageNum: number) => {
+    const list: any[] =
+      Array.isArray(json?.data?.logs)  ? json.data.logs  :
+      Array.isArray(json?.data?.items) ? json.data.items :
+      Array.isArray(json?.data?.data)  ? json.data.data  :
+      Array.isArray(json?.data)        ? json.data       :
+      Array.isArray(json?.logs)        ? json.logs       :
+      Array.isArray(json?.items)       ? json.items      :
+      Array.isArray(json)              ? json            : [];
+
+    setTotalCount(json?.data?.totalCount ?? json?.data?.total ?? json?.totalCount ?? list.length);
+    setData(list.map((item: any, idx: number) => ({
+      id:            item?.id?.toString() ?? idx.toString(),
+      userName:      item?.userName      ?? item?.username  ?? item?.user       ?? "—",
+      roleName:      item?.roleName      ?? item?.role                          ?? "—",
+      actionSummary: item?.actionSummary ?? item?.action    ?? item?.actionType ?? "—",
+      targetSummary: item?.targetSummary ?? item?.target    ?? item?.resource   ?? "—",
+      requestIp:     item?.requestIpAddress ?? item?.ipAddress ?? item?.ip      ?? "—",
+      dateTime: (() => {
+        const raw = item?.submittedDate ?? item?.createdAt ?? item?.timestamp ?? item?.date;
+        if (!raw) return "—";
+        try { return new Date(raw).toLocaleString("en-US", { month: "numeric", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit", hour12: true }); }
+        catch { return raw; }
+      })(),
+      status: item?.status ?? (item?.isDeleted ? "Deleted" : "Active"),
+    })));
+    setPage(pageNum);
+  };
+
+  const handleNav = (route: string) => {
+    setActiveRoute(route);
+    setNavOpen(false);
+    if (route === activeRoute) return;
+    router.replace(route as any);
+  };
+
+  const clearFilters = () => {
+    setSearch(""); setSearchIn("All Fields"); setUserRole("All Roles");
+    setTargetResource(""); setActionType("All Actions");
+    setFromDate(""); setToDate("");
+    setConsentValidated(false); setIsEnabled(false); setIncludeDeleted(false);
+  };
+
+  const filtered = data.filter((entry) => {
+    const q = search.toLowerCase().trim();
+    if (q) {
+      const fields: Record<string, string> = {
+        "User Name": entry.userName, "Role Name": entry.roleName,
+        "Action": entry.actionSummary, "Target": entry.targetSummary, "IP": entry.requestIp,
+      };
+      const haystack = searchIn === "All Fields" ? Object.values(fields).join(" ") : fields[searchIn] ?? "";
+      if (!haystack.toLowerCase().includes(q)) return false;
+    }
+    if (userRole !== "All Roles"     && !entry.roleName.toLowerCase().includes(userRole.toLowerCase()))            return false;
+    if (actionType !== "All Actions" && !entry.actionSummary.toUpperCase().includes(actionType))                   return false;
+    if (targetResource.trim()        && !entry.targetSummary.toLowerCase().includes(targetResource.toLowerCase())) return false;
+    return true;
+  });
+
+  const totalPages = Math.max(1, Math.ceil(totalCount / PAGE_SIZE));
+  const getPageNums = () => {
+    const pages: number[] = [];
+    let start = Math.max(1, page - 2);
+    let end   = Math.min(totalPages, start + 4);
+    if (end - start < 4) start = Math.max(1, end - 4);
+    for (let i = start; i <= end; i++) pages.push(i);
+    return pages;
+  };
+
+  const activeFilterCount = [
+    search, userRole !== "All Roles" && userRole,
+    actionType !== "All Actions" && actionType,
+    targetResource, fromDate, toDate,
+    consentValidated, isEnabled, includeDeleted,
+  ].filter(Boolean).length;
+
+  // ── Sub-components ─────────────────────────────────────────────────
+
+  const Checkbox = ({ value, onToggle, label }: { value: boolean; onToggle: () => void; label: string }) => (
+    <TouchableOpacity style={s.checkboxRow} onPress={onToggle} activeOpacity={0.7}>
+      <View style={[s.checkbox, value && s.checkboxChecked]}>
+        {value && <Ionicons name="checkmark" size={10} color="#fff" />}
+      </View>
+      <Text style={s.checkboxLabel}>{label}</Text>
+    </TouchableOpacity>
+  );
+
+  // Card-style row matching the reference image
+  const LogCard = ({ entry, isEven }: { entry: ActivityLogEntry; isEven: boolean }) => {
+    const ac = getActionStyle(entry.actionSummary);
+    return (
+      <View style={[s.card, isEven && s.cardEven]}>
+        {/* Row 1: user + action badge + status */}
+        <View style={s.cardRow1}>
+          <View style={s.cardAvatarWrap}>
+            <View style={s.cardAvatar}>
+              <Text style={s.cardAvatarText}>{entry.userName.charAt(0).toUpperCase()}</Text>
+            </View>
+          </View>
+          <View style={{ flex: 1 }}>
+            <Text style={s.cardName} numberOfLines={1}>{entry.userName}</Text>
+            <Text style={s.cardRole} numberOfLines={1}>{entry.roleName}</Text>
+          </View>
+          <View style={[s.actionBadge, { backgroundColor: ac.bg }]}>
+            <Text style={[s.actionBadgeText, { color: ac.text }]}>{entry.actionSummary.toUpperCase()}</Text>
+          </View>
+        </View>
+
+        {/* Row 2: target + IP */}
+        <View style={s.cardMeta}>
+          <Ionicons name="layers-outline" size={13} color={isDark ? "#64748B" : "#9CA3AF"} />
+          <Text style={s.cardMetaText} numberOfLines={1}>{entry.targetSummary}</Text>
+          <View style={s.cardMetaDot} />
+          <Ionicons name="wifi-outline" size={13} color={isDark ? "#64748B" : "#9CA3AF"} />
+          <Text style={s.cardMetaText} numberOfLines={1}>{entry.requestIp}</Text>
+        </View>
+
+        {/* Row 3: date + status */}
+        <View style={s.cardFooter}>
+          <Ionicons name="time-outline" size={12} color={isDark ? "#475569" : "#CBD5E1"} />
+          <Text style={s.cardDate}>{entry.dateTime}</Text>
+          <View style={{ flex: 1 }} />
+          <View style={[s.statusDot, { backgroundColor: entry.status === "Active" ? "#22C55E" : "#6B7280" }]} />
+          <Text style={[s.cardStatus, { color: entry.status === "Active" ? "#16A34A" : "#6B7280" }]}>
+            {entry.status}
+          </Text>
+        </View>
+      </View>
+    );
+  };
+
+  // ── Render ─────────────────────────────────────────────────────────
+  return (
+    <SafeAreaProvider>
+      <SafeAreaView style={s.safeArea}>
+
+        {/* ══ HEADER ══ */}
+        <View style={s.header}>
+          <TouchableOpacity onPress={() => router.back()} style={s.headerBtn}>
+            <Ionicons name="arrow-back" size={20} color={colors.primary} />
+          </TouchableOpacity>
+          <View style={s.headerCenter}>
+            <Image source={require("../../assets/images/icon.png")} style={s.headerLogo} resizeMode="contain" />
+          </View>
+
+          <TouchableOpacity style={s.headerRight} onPress={() => setSwitcherVisible(true)}>
+            <View style={s.headerGreet}>
+              <Text style={s.hiText}>Hi Retro!</Text>
+              <Text style={s.adminIdText}>System Admin</Text>
+            </View>
+            <View style={s.avatarCircle}>
+              <Ionicons name="person" size={18} color="#fff" />
+            </View>
+          </TouchableOpacity>
+
+          <TouchableOpacity onPress={() => setNavOpen(true)} style={s.headerBtn}>
+            <Ionicons name="menu-outline" size={26} color={colors.primary} />
+          </TouchableOpacity>
+        </View>
+
+        {/* ══ PAGE TITLE + TABS ══ */}
+        <View style={s.titleSection}>
+          <Text style={s.pageTitle}>Activity Log</Text>
+          <View style={s.tabRow}>
+            {(["system", "fhir"] as const).map((tab) => (
+              <TouchableOpacity
+                key={tab}
+                style={[s.tab, activeTab === tab && s.tabActive]}
+                onPress={() => setActiveTab(tab)}
+              >
+                <Text style={[s.tabText, activeTab === tab && s.tabTextActive]}>
+                  {tab === "system" ? "System Activity" : "FHIR Activity"}
+                </Text>
+              </TouchableOpacity>
+            ))}
+          </View>
+        </View>
+
+        {/* ══ SEARCH + FILTER ROW ══ */}
+        <View style={s.searchRow}>
+          <View style={s.searchBar}>
+            <Ionicons name="search-outline" size={16} color={isDark ? "#64748B" : "#9CA3AF"} />
+            <TextInput
+              style={s.searchInput}
+              placeholder="Search in all fields..."
+              placeholderTextColor={isDark ? "#475569" : "#9CA3AF"}
+              value={search}
+              onChangeText={setSearch}
+            />
+            {search.length > 0 && (
+              <TouchableOpacity onPress={() => setSearch("")}>
+                <Ionicons name="close-circle" size={16} color={isDark ? "#64748B" : "#9CA3AF"} />
+              </TouchableOpacity>
+            )}
+          </View>
+          <TouchableOpacity onPress={() => setFilterOpen(true)} style={s.filterIconBtn}>
+            <Ionicons name="options-outline" size={20} color={colors.primary} />
+            {activeFilterCount > 0 && (
+              <View style={s.filterBadge}><Text style={s.filterBadgeText}>{activeFilterCount}</Text></View>
+            )}
+          </TouchableOpacity>
+          <TouchableOpacity onPress={() => fetchLogs(page)} style={s.filterIconBtn}>
+            <Ionicons name="refresh-outline" size={20} color={colors.primary} />
+          </TouchableOpacity>
+        </View>
+
+        {/* ══ ACTIVE FILTER CHIPS ══ */}
+        {(userRole !== "All Roles" || actionType !== "All Actions" || includeDeleted) && (
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} style={s.chipRow} contentContainerStyle={{ paddingHorizontal: 14, gap: 8, paddingVertical: 6 }}>
+            {userRole !== "All Roles" && (
+              <TouchableOpacity style={s.chip} onPress={() => setUserRole("All Roles")}>
+                <Text style={s.chipText}>{userRole}</Text>
+                <Ionicons name="close" size={12} color={colors.primary} />
+              </TouchableOpacity>
+            )}
+            {actionType !== "All Actions" && (
+              <TouchableOpacity style={s.chip} onPress={() => setActionType("All Actions")}>
+                <Text style={s.chipText}>{actionType}</Text>
+                <Ionicons name="close" size={12} color={colors.primary} />
+              </TouchableOpacity>
+            )}
+            {includeDeleted && (
+              <TouchableOpacity style={s.chip} onPress={() => setIncludeDeleted(false)}>
+                <Text style={s.chipText}>Include Deleted</Text>
+                <Ionicons name="close" size={12} color={colors.primary} />
+              </TouchableOpacity>
+            )}
+          </ScrollView>
+        )}
+
+        {/* ══ BODY ══ */}
+        {loading ? (
+          <View style={s.centerState}>
+            <ActivityIndicator size="large" color={colors.primary} />
+            <Text style={s.centerStateText}>Loading activity log…</Text>
+          </View>
+        ) : error ? (
+          <View style={s.centerState}>
+            <Ionicons name="cloud-offline-outline" size={48} color="#EF4444" />
+            <Text style={s.errorTitle}>Failed to load</Text>
+            <Text style={s.errorSub}>{error}</Text>
+            <TouchableOpacity style={[s.retryBtn, { backgroundColor: colors.primary }]} onPress={() => fetchLogs(1)}>
+              <Text style={s.retryText}>Retry</Text>
+            </TouchableOpacity>
+          </View>
+        ) : (
+          <View style={{ flex: 1 }}>
+            <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: 8 }}>
+              {filtered.length === 0 ? (
+                <View style={s.centerState}>
+                  <Ionicons name="document-outline" size={48} color={isDark ? "#334155" : "#CBD5E1"} />
+                  <Text style={s.centerStateText}>No log entries found</Text>
+                </View>
+              ) : (
+                filtered.map((entry, idx) => (
+                  <LogCard key={`log-${entry.id}-${idx}`} entry={entry} isEven={idx % 2 !== 0} />
+                ))
+              )}
+            </ScrollView>
+
+            {/* Pagination */}
+            <View style={s.footer}>
+              <Text style={s.footerCount}>{filtered.length} results</Text>
+              <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+                <View style={s.paginationRow}>
+                  <TouchableOpacity style={[s.pageBtn, page === 1 && s.pageBtnDisabled]} onPress={() => fetchLogs(page - 1)} disabled={page === 1}>
+                    <Ionicons name="chevron-back" size={14} color={isDark ? "#94A3B8" : "#374151"} />
+                  </TouchableOpacity>
+                  {getPageNums().map((n) => (
+                    <TouchableOpacity key={`pg-${n}`} style={[s.pageBtn, n === page && s.pageBtnActive]} onPress={() => fetchLogs(n)}>
+                      <Text style={[s.pageBtnText, n === page && s.pageBtnActiveText]}>{n}</Text>
+                    </TouchableOpacity>
+                  ))}
+                  <TouchableOpacity style={[s.pageBtn, page === totalPages && s.pageBtnDisabled]} onPress={() => fetchLogs(page + 1)} disabled={page === totalPages}>
+                    <Ionicons name="chevron-forward" size={14} color={isDark ? "#94A3B8" : "#374151"} />
+                  </TouchableOpacity>
+                </View>
+              </ScrollView>
+            </View>
+          </View>
+        )}
+
+        {/* ══ LEFT FILTER DRAWER (shopping-style) ══ */}
+        <Modal visible={filterOpen} transparent animationType="fade" onRequestClose={() => setFilterOpen(false)}>
+          <TouchableOpacity style={s.backdrop} activeOpacity={1} onPress={() => setFilterOpen(false)} />
+          <View style={[s.filterDrawer, { backgroundColor: isDark ? "#0F172A" : "#FFFFFF" }]}>
+            {/* Header */}
+            <View style={s.drawerHeader}>
+              <Text style={s.drawerTitle}>Filters</Text>
+              <TouchableOpacity onPress={clearFilters}>
+                <Text style={[s.clearAllText, { color: colors.primary }]}>Clear all</Text>
+              </TouchableOpacity>
+              <TouchableOpacity onPress={() => setFilterOpen(false)} style={{ marginLeft: 12 }}>
+                <Ionicons name="close" size={22} color={isDark ? "#fff" : "#1E293B"} />
+              </TouchableOpacity>
+            </View>
+
+            <ScrollView showsVerticalScrollIndicator={false} style={{ flex: 1 }}>
+
+              {/* Search In */}
+              <View style={s.filterSection}>
+                <Text style={s.filterSectionTitle}>SEARCH IN</Text>
+                {SEARCH_IN_OPTIONS.map((opt) => (
+                  <TouchableOpacity key={opt} style={s.filterOption} onPress={() => setSearchIn(opt)}>
+                    <View style={[s.radioOuter, searchIn === opt && s.radioOuterActive]}>
+                      {searchIn === opt && <View style={s.radioInner} />}
+                    </View>
+                    <Text style={s.filterOptionText}>{opt}</Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
+
+              <View style={s.filterDivider} />
+
+              {/* User Role */}
+              <View style={s.filterSection}>
+                <Text style={s.filterSectionTitle}>USER ROLE</Text>
+                {USER_ROLE_OPTIONS.map((opt) => (
+                  <TouchableOpacity key={opt} style={s.filterOption} onPress={() => setUserRole(opt)}>
+                    <View style={[s.radioOuter, userRole === opt && s.radioOuterActive]}>
+                      {userRole === opt && <View style={s.radioInner} />}
+                    </View>
+                    <Text style={s.filterOptionText}>{opt}</Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
+
+              <View style={s.filterDivider} />
+
+              {/* Action Type */}
+              <View style={s.filterSection}>
+                <Text style={s.filterSectionTitle}>ACTION TYPE</Text>
+                {ACTION_TYPE_OPTIONS.map((opt) => (
+                  <TouchableOpacity key={opt} style={s.filterOption} onPress={() => setActionType(opt)}>
+                    <View style={[s.radioOuter, actionType === opt && s.radioOuterActive]}>
+                      {actionType === opt && <View style={s.radioInner} />}
+                    </View>
+                    <Text style={s.filterOptionText}>{opt}</Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
+
+              <View style={s.filterDivider} />
+
+              {/* Target Resource */}
+              <View style={s.filterSection}>
+                <Text style={s.filterSectionTitle}>TARGET RESOURCE</Text>
+                <View style={s.filterInputBox}>
+                  <TextInput
+                    style={s.filterInputText}
+                    placeholder="e.g., SystemAdmin, Patient"
+                    placeholderTextColor={isDark ? "#475569" : "#9CA3AF"}
+                    value={targetResource}
+                    onChangeText={setTargetResource}
+                  />
+                </View>
+              </View>
+
+              <View style={s.filterDivider} />
+
+              {/* Date Range */}
+              <View style={s.filterSection}>
+                <Text style={s.filterSectionTitle}>DATE RANGE</Text>
+                <Text style={s.filterSubLabel}>From</Text>
+                <View style={s.filterInputBox}>
+                  <TextInput style={s.filterInputText} placeholder="mm/dd/yyyy"
+                    placeholderTextColor={isDark ? "#475569" : "#9CA3AF"} value={fromDate} onChangeText={setFromDate} />
+                </View>
+                <Text style={[s.filterSubLabel, { marginTop: 8 }]}>To</Text>
+                <View style={s.filterInputBox}>
+                  <TextInput style={s.filterInputText} placeholder="mm/dd/yyyy"
+                    placeholderTextColor={isDark ? "#475569" : "#9CA3AF"} value={toDate} onChangeText={setToDate} />
+                </View>
+              </View>
+
+              <View style={s.filterDivider} />
+
+              {/* Toggles */}
+              <View style={s.filterSection}>
+                <Text style={s.filterSectionTitle}>OPTIONS</Text>
+                <Checkbox value={consentValidated} onToggle={() => setConsentValidated((v) => !v)} label="Consent Validated" />
+                <Checkbox value={isEnabled}        onToggle={() => setIsEnabled((v) => !v)}        label="Is Enabled" />
+                <Checkbox value={includeDeleted}   onToggle={() => setIncludeDeleted((v) => !v)}   label="Include Deleted" />
+              </View>
+
+              <View style={{ height: 24 }} />
+            </ScrollView>
+
+            {/* Apply button */}
+            <View style={s.drawerFooter}>
+              <TouchableOpacity
+                style={[s.applyBtn, { backgroundColor: colors.primary }]}
+                onPress={() => { setFilterOpen(false); fetchLogs(1); }}
+              >
+                <Text style={s.applyBtnText}>Apply Filters</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </Modal>
+
+        {/* ══ RIGHT NAV DRAWER ══ */}
+        <Modal visible={navOpen} transparent animationType="fade" onRequestClose={() => setNavOpen(false)}>
+          <TouchableOpacity style={s.backdrop} activeOpacity={1} onPress={() => setNavOpen(false)} />
+          <View style={[s.navDrawer, { backgroundColor: isDark ? "#0F172A" : "#FFFFFF" }]}>
+            <View style={s.drawerHeader}>
+              <Image source={require("../../assets/images/icon.png")} style={{ width: 32, height: 32 }} resizeMode="contain" />
+              <View style={{ flex: 1, marginLeft: 10 }}>
+                <Text style={[s.drawerTitle, { marginBottom: 0 }]}>FDH Admin</Text>
+                <Text style={s.drawerSubtitle}>System Administrator</Text>
+              </View>
+              <TouchableOpacity onPress={() => setNavOpen(false)}>
+                <Ionicons name="close" size={22} color={isDark ? "#fff" : "#1E293B"} />
+              </TouchableOpacity>
+            </View>
+
+            <ScrollView showsVerticalScrollIndicator={false} style={{ flex: 1 }}>
+              <View style={s.navSection}>
+                {NAV_ITEMS.map((item, i) => {
+                  const isActive = activeRoute === item.route;
+                  return (
+                    <TouchableOpacity
+                      key={`nav-${i}`}
+                      style={[s.navItem, isActive && s.navItemActive]}
+                      onPress={() => handleNav(item.route)}
+                      activeOpacity={0.7}
+                    >
+                      <Ionicons name={item.icon as any} size={19}
+                        color={isActive ? colors.primary : isDark ? "#94A3B8" : "#64748B"} />
+                      <Text style={[s.navLabel, isActive && s.navLabelActive]}>{item.label}</Text>
+                      {item.hasChildren && <Ionicons name="chevron-down" size={13} color={isDark ? "#94A3B8" : "#64748B"} style={{ marginLeft: "auto" }} />}
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
+              <View style={[s.filterDivider, { marginHorizontal: 16 }]} />
+              <Text style={s.navSectionLabel}>MORE</Text>
+              <View style={s.navSection}>
+                {NAV_BOTTOM.map((item, i) => (
+                  <TouchableOpacity key={`nav-bot-${i}`} style={s.navItem} onPress={() => handleNav(item.route)} activeOpacity={0.7}>
+                    <Ionicons name={item.icon as any} size={19} color={(item as any).danger ? "#EF4444" : isDark ? "#94A3B8" : "#64748B"} />
+                    <Text style={[s.navLabel, (item as any).danger && { color: "#EF4444" }]}>{item.label}</Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
+            </ScrollView>
+          </View>
+        </Modal>
+
+        <ProfileSwitcher visible={switcherVisible} onClose={() => setSwitcherVisible(false)} currentRole="system" />
+
+      </SafeAreaView>
+    </SafeAreaProvider>
+  );
+}
+
+// ── Styles ─────────────────────────────────────────────────────────────
+function styles(colors: any, isDark: boolean) {
+  const BORDER  = isDark ? "#1E293B" : "#E5E7EB";
+  const TEXT    = colors.text       ?? (isDark ? "#F1F5F9" : "#111827");
+  const MUTED   = colors.textMuted  ?? (isDark ? "#64748B" : "#9CA3AF");
+  const PRIMARY = colors.primary    ?? "#2563EB";
+  const BG      = colors.background ?? (isDark ? "#0D1117" : "#F8FAFC");
+  const SURFACE = isDark ? "#111827" : "#FFFFFF";
+  const CARD    = isDark ? "#0F172A" : "#FFFFFF";
+  const CARD2   = isDark ? "#1E293B" : "#F9FAFB";
+
+  return StyleSheet.create({
+    safeArea: { flex: 1, backgroundColor: BG },
+
+    // Header
+    header: {
+      flexDirection: "row", alignItems: "center",
+      paddingHorizontal: 12,
+      paddingTop: Platform.OS === "android" ? 10 : 4,
+      paddingBottom: 10,
+      borderBottomWidth: 1, borderBottomColor: BORDER,
+      backgroundColor: SURFACE, gap: 6,
+    },
+    headerBtn: {
+      width: 38, height: 38, borderRadius: 10,
+      backgroundColor: isDark ? "#1E293B" : "#F1F5F9",
+      alignItems: "center", justifyContent: "center",
+    },
+    filterBadge: {
+      position: "absolute", top: -2, right: -2, width: 16, height: 16,
+      borderRadius: 8, backgroundColor: PRIMARY, alignItems: "center", justifyContent: "center",
+    },
+    filterBadgeText:  { fontSize: 9, color: "#fff", fontWeight: "700" },
+    headerCenter:     { flex: 1, alignItems: "center" },
+    headerLogo:       { width: 40, height: 40 },
+    headerRight:      { flexDirection: "row", alignItems: "center", gap: 6 },
+    headerGreet:      { alignItems: "flex-end" },
+    hiText:           { fontSize: 12, fontWeight: "700", color: TEXT },
+    adminIdText:      { fontSize: 10, color: MUTED },
+    avatarCircle: {
+      width: 32, height: 32, borderRadius: 16,
+      backgroundColor: PRIMARY, alignItems: "center", justifyContent: "center",
+    },
+
+    // Title + tabs
+    titleSection: {
+      backgroundColor: SURFACE,
+      paddingHorizontal: 16, paddingTop: 12, paddingBottom: 0,
+      borderBottomWidth: 1, borderBottomColor: BORDER,
+    },
+    pageTitle: { fontSize: 18, fontWeight: "800", color: TEXT, marginBottom: 10 },
+    tabRow:    { flexDirection: "row", gap: 4 },
+    tab:       { paddingHorizontal: 14, paddingVertical: 8, borderBottomWidth: 2, borderBottomColor: "transparent" },
+    tabActive: { borderBottomColor: PRIMARY },
+    tabText:   { fontSize: 13, color: MUTED, fontWeight: "500" },
+    tabTextActive: { color: PRIMARY, fontWeight: "700" },
+
+    // Search row (matches organizations layout)
+    searchRow: {
+      flexDirection: "row", alignItems: "center", gap: 8,
+      paddingHorizontal: 12, paddingVertical: 10,
+      backgroundColor: SURFACE, borderBottomWidth: 1, borderBottomColor: BORDER,
+    },
+    searchBar: {
+      flex: 1, flexDirection: "row", alignItems: "center", gap: 8,
+      borderWidth: 1, borderColor: BORDER, borderRadius: 10,
+      paddingHorizontal: 10, paddingVertical: 9,
+      backgroundColor: isDark ? "#1E293B" : "#F9FAFB",
+    },
+    searchInput: { flex: 1, fontSize: 14, color: TEXT, padding: 0 },
+    filterIconBtn: {
+      width: 38, height: 38, borderRadius: 10,
+      backgroundColor: isDark ? "#1E293B" : "#F1F5F9",
+      alignItems: "center", justifyContent: "center",
+      borderWidth: 1, borderColor: BORDER,
+    },
+
+    // Chips
+    chipRow: { flexGrow: 0 },
+    chip: {
+      flexDirection: "row", alignItems: "center", gap: 4,
+      backgroundColor: PRIMARY + "15", borderRadius: 20,
+      paddingHorizontal: 10, paddingVertical: 5,
+      borderWidth: 1, borderColor: PRIMARY + "30",
+    },
+    chipText: { fontSize: 12, color: PRIMARY, fontWeight: "600" },
+
+    // Card rows
+    card: {
+      backgroundColor: CARD, marginHorizontal: 12, marginVertical: 4,
+      borderRadius: 12, padding: 12,
+      shadowColor: "#000", shadowOffset: { width: 0, height: 1 },
+      shadowOpacity: isDark ? 0 : 0.06, shadowRadius: 4, elevation: 2,
+      borderWidth: 1, borderColor: isDark ? "#1E293B" : "#F1F5F9",
+    },
+    cardEven: { backgroundColor: CARD2 },
+
+    cardRow1: { flexDirection: "row", alignItems: "center", marginBottom: 8, gap: 10 },
+    cardAvatarWrap: {},
+    cardAvatar: {
+      width: 38, height: 38, borderRadius: 19,
+      backgroundColor: PRIMARY + "20", alignItems: "center", justifyContent: "center",
+    },
+    cardAvatarText: { fontSize: 15, fontWeight: "800", color: PRIMARY },
+    cardName:       { fontSize: 14, fontWeight: "700", color: TEXT },
+    cardRole:       { fontSize: 11, color: MUTED, marginTop: 1 },
+    actionBadge:    { paddingHorizontal: 8, paddingVertical: 3, borderRadius: 6, alignSelf: "flex-start" },
+    actionBadgeText:{ fontSize: 11, fontWeight: "700" },
+
+    cardMeta: { flexDirection: "row", alignItems: "center", gap: 5, marginBottom: 7 },
+    cardMetaText: { fontSize: 12, color: MUTED, flex: 1 },
+    cardMetaDot:  { width: 3, height: 3, borderRadius: 2, backgroundColor: isDark ? "#334155" : "#D1D5DB" },
+
+    cardFooter: { flexDirection: "row", alignItems: "center", gap: 5 },
+    cardDate:   { fontSize: 11, color: MUTED },
+    statusDot:  { width: 6, height: 6, borderRadius: 3 },
+    cardStatus: { fontSize: 11, fontWeight: "600" },
+
+    // Pagination / footer
+    footer: {
+      flexDirection: "row", alignItems: "center", justifyContent: "space-between",
+      paddingHorizontal: 14, paddingVertical: 10,
+      borderTopWidth: 1, borderTopColor: BORDER, backgroundColor: SURFACE,
+    },
+    footerCount:       { fontSize: 12, color: MUTED },
+    paginationRow:     { flexDirection: "row", alignItems: "center", gap: 4 },
+    pageBtn:           { minWidth: 32, height: 32, borderRadius: 6, borderWidth: 1, borderColor: BORDER, backgroundColor: SURFACE, alignItems: "center", justifyContent: "center", paddingHorizontal: 6 },
+    pageBtnActive:     { backgroundColor: PRIMARY, borderColor: PRIMARY },
+    pageBtnDisabled:   { opacity: 0.35 },
+    pageBtnText:       { fontSize: 12, color: TEXT },
+    pageBtnActiveText: { color: "#fff", fontWeight: "700" },
+
+    // States
+    centerState:     { flex: 1, justifyContent: "center", alignItems: "center", gap: 10, padding: 40, minHeight: 200 },
+    centerStateText: { color: MUTED, fontSize: 14 },
+    errorTitle:      { fontSize: 18, fontWeight: "700", color: "#EF4444" },
+    errorSub:        { color: MUTED, marginTop: 4, textAlign: "center", paddingHorizontal: 20 },
+    retryBtn:        { marginTop: 12, paddingHorizontal: 24, paddingVertical: 10, borderRadius: 8 },
+    retryText:       { color: "#fff", fontWeight: "600" },
+
+    // Backdrop
+    backdrop: { position: "absolute", top: 0, left: 0, right: 0, bottom: 0, backgroundColor: "rgba(0,0,0,0.45)" },
+
+    // ── LEFT FILTER DRAWER ──────────────────────────────────────
+    filterDrawer: {
+      position: "absolute", top: 0, left: 0, bottom: 0,
+      width: FILTER_SIDEBAR_WIDTH,
+      paddingTop: Platform.OS === "android" ? 40 : 54,
+      shadowColor: "#000", shadowOffset: { width: 4, height: 0 },
+      shadowOpacity: 0.18, shadowRadius: 16, elevation: 24,
+    },
+    drawerHeader: {
+      flexDirection: "row", alignItems: "center",
+      paddingHorizontal: 16, paddingBottom: 14,
+      borderBottomWidth: 1, borderBottomColor: isDark ? "#1E293B" : "#E5E7EB",
+      marginBottom: 4, gap: 8,
+    },
+    drawerTitle:    { fontSize: 16, fontWeight: "800", color: isDark ? "#F1F5F9" : "#1E293B", flex: 1 },
+    drawerSubtitle: { fontSize: 10, color: MUTED, marginTop: 1 },
+    clearAllText:   { fontSize: 13, fontWeight: "600" },
+    drawerFooter: {
+      padding: 14, borderTopWidth: 1,
+      borderTopColor: isDark ? "#1E293B" : "#E5E7EB",
+    },
+    applyBtn:     { borderRadius: 10, paddingVertical: 13, alignItems: "center" },
+    applyBtnText: { color: "#fff", fontSize: 15, fontWeight: "700" },
+
+    // Filter sections
+    filterSection:     { paddingHorizontal: 16, paddingVertical: 12 },
+    filterSectionTitle:{ fontSize: 10, fontWeight: "800", color: MUTED, letterSpacing: 0.8, marginBottom: 10 },
+    filterSubLabel:    { fontSize: 12, color: MUTED, marginBottom: 4 },
+    filterOption:      { flexDirection: "row", alignItems: "center", gap: 10, paddingVertical: 7 },
+    filterOptionText:  { fontSize: 14, color: TEXT },
+    radioOuter: {
+      width: 18, height: 18, borderRadius: 9,
+      borderWidth: 2, borderColor: isDark ? "#334155" : "#D1D5DB",
+      alignItems: "center", justifyContent: "center",
+    },
+    radioOuterActive: { borderColor: PRIMARY },
+    radioInner:       { width: 8, height: 8, borderRadius: 4, backgroundColor: PRIMARY },
+    filterInputBox: {
+      borderWidth: 1, borderColor: isDark ? "#334155" : "#E5E7EB",
+      borderRadius: 8, paddingHorizontal: 10, paddingVertical: 8,
+      backgroundColor: isDark ? "#1E293B" : "#F9FAFB",
+    },
+    filterInputText:  { fontSize: 13, color: TEXT, padding: 0 },
+    filterDivider:    { height: 1, backgroundColor: isDark ? "#1E293B" : "#F1F5F9" },
+
+    // Checkbox
+    checkboxRow:     { flexDirection: "row", alignItems: "center", gap: 10, paddingVertical: 7 },
+    checkbox:        { width: 18, height: 18, borderRadius: 4, borderWidth: 2, borderColor: isDark ? "#334155" : "#D1D5DB", alignItems: "center", justifyContent: "center" },
+    checkboxChecked: { backgroundColor: PRIMARY, borderColor: PRIMARY },
+    checkboxLabel:   { fontSize: 14, color: TEXT },
+
+    // ── RIGHT NAV DRAWER ────────────────────────────────────────
+    navDrawer: {
+      position: "absolute", top: 0, right: 0, bottom: 0,
+      width: NAV_SIDEBAR_WIDTH,
+      paddingTop: Platform.OS === "android" ? 40 : 54,
+      shadowColor: "#000", shadowOffset: { width: -4, height: 0 },
+      shadowOpacity: 0.18, shadowRadius: 16, elevation: 24,
+    },
+    navSection:      { paddingHorizontal: 10, paddingTop: 4 },
+    navItem: {
+      flexDirection: "row", alignItems: "center",
+      paddingHorizontal: 12, paddingVertical: 11,
+      borderRadius: 10, marginBottom: 2, gap: 12,
+    },
+    navItemActive:   { backgroundColor: PRIMARY + "18" },
+    navLabel:        { fontSize: 13, fontWeight: "500", color: isDark ? "#94A3B8" : "#64748B", flex: 1 },
+    navLabelActive:  { color: PRIMARY, fontWeight: "700" },
+    navSectionLabel: {
+      fontSize: 10, fontWeight: "700", letterSpacing: 1,
+      color: isDark ? "#475569" : "#94A3B8",
+      paddingHorizontal: 22, marginBottom: 4, marginTop: 4,
+    },
+  });
+}
