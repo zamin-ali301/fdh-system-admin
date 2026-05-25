@@ -54,13 +54,72 @@ export default function LoginScreen() {
 
       const saJson = await saRes.json();
       console.log("🔐 System Admin login status:", saRes.status);
-      console.log("🔍 SA response:", JSON.stringify(saJson).slice(0, 200));
+      console.log("🔍 FULL SA JSON:", JSON.stringify(saJson, null, 2));
 
       if (saRes.ok && saJson?.data?.tokens?.accessToken) {
-        await AsyncStorage.setItem("fdh_access_token",  saJson.data.tokens.accessToken);
-        await AsyncStorage.setItem("fdh_refresh_token", saJson.data.tokens.refreshToken ?? "");
+        const accessToken  = saJson.data.tokens.accessToken;
+        const refreshToken = saJson.data.tokens.refreshToken ?? "";
+        const user         = saJson.data.user ?? {};
+
+        await AsyncStorage.setItem("fdh_access_token",  accessToken);
+        await AsyncStorage.setItem("fdh_refresh_token", refreshToken);
         await AsyncStorage.setItem("fdh_role",          "System Admin");
-        await AsyncStorage.setItem("fdh_user",          JSON.stringify(saJson.data.user ?? {}));
+        await AsyncStorage.setItem("fdh_user",          JSON.stringify(user));
+
+        // ── Try to grab applicationId from login response first ──
+        const directAppId =
+          saJson.data.applicationId ??
+          saJson.data.user?.applicationId ??
+          saJson.applicationId ??
+          null;
+
+        if (directAppId != null) {
+          await AsyncStorage.setItem("fdh_application_id", String(directAppId));
+          console.log("✅ applicationId from login response:", directAppId);
+        } else {
+          // ── Fallback: fetch from GetSystemAdminById ──────────────
+          const userId =
+            user?.id       ??
+            user?.userId   ??
+            saJson.data.userId ??
+            null;
+
+          console.log("🔍 userId for profile fetch:", userId);
+
+          if (userId) {
+            try {
+              const profileRes = await fetch(
+                `${API_BASE}/api/v1/SystemAdmin/GetSystemAdminById/${userId}`,
+                {
+                  headers: {
+                    "Content-Type": "application/json",
+                    Authorization: `Bearer ${accessToken}`,
+                  },
+                }
+              );
+              const profileJson = await profileRes.json();
+              console.log("🔍 profile response:", JSON.stringify(profileJson, null, 2));
+
+              const appId =
+                profileJson?.data?.applicationId ??
+                profileJson?.data?.user?.applicationId ??
+                profileJson?.applicationId ??
+                null;
+
+              if (appId != null) {
+                await AsyncStorage.setItem("fdh_application_id", String(appId));
+                console.log("✅ applicationId from profile:", appId);
+              } else {
+                console.warn("⚠️ applicationId not found in profile response either");
+              }
+            } catch (profileErr) {
+              console.warn("⚠️ Failed to fetch profile:", profileErr);
+            }
+          } else {
+            console.warn("⚠️ No userId found, cannot fetch profile for applicationId");
+          }
+        }
+
         console.log("✅ Logged in as System Admin");
         router.replace("/system-admin/home");
         return;
@@ -104,8 +163,8 @@ export default function LoginScreen() {
       Alert.alert("Login Failed", errMsg);
 
     } catch (error: any) {
-        console.error("Login error:", error?.message ?? error);
-        Alert.alert("Login Failed", error?.message ?? "Network error. Check your connection.");
+      console.error("Login error:", error?.message ?? error);
+      Alert.alert("Login Failed", error?.message ?? "Network error. Check your connection.");
     } finally {
       setLoading(false);
     }

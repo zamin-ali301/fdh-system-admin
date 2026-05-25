@@ -70,11 +70,10 @@ const NAV_BOTTOM = [
   { label: "Logout",   icon: "log-out-outline",     route: "/logout", danger: true },
 ];
 
-const FILTER_OPTIONS  = ["All", "Corporate", "Hospital", "Clinic", "Other"] as const;
+const FILTER_OPTIONS   = ["All", "Corporate", "Hospital", "Clinic", "Other"] as const;
 const PER_PAGE_OPTIONS = [10, 25, 50];
 const API_BASE         = "http://68.178.167.169/fdh";
 
-// Type icon map
 const TYPE_ICON: Record<string, string> = {
   corporate: "briefcase-outline",
   hospital:  "medkit-outline",
@@ -84,25 +83,37 @@ const TYPE_ICON: Record<string, string> = {
 const getTypeIcon = (type: string) =>
   TYPE_ICON[type.toLowerCase()] ?? "business-outline";
 
+const getInitials = (name: string) => {
+  const parts = name.trim().split(/\s+/);
+  if (parts.length === 1) return parts[0][0]?.toUpperCase() ?? "?";
+  return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
+};
+
+const AVATAR_COLORS = ["#2563EB", "#7C3AED", "#DB2777", "#D97706", "#059669", "#DC2626"];
+const avatarColor = (name: string) =>
+  AVATAR_COLORS[name.charCodeAt(0) % AVATAR_COLORS.length];
+
 export default function OrganizationsScreen() {
   const router = useRouter();
   const { colors, theme } = useLang();
   const isDark = theme === "dark";
 
-  const [navOpen, setNavOpen]               = useState(false);
-  const [switcherVisible, setSwitcherVisible] = useState(false);
-  const [activeRoute, setActiveRoute]         = useState("/system-admin/organizations");
+  const [navOpen, setNavOpen]                   = useState(false);
+  const [switcherVisible, setSwitcherVisible]   = useState(false);
+  const [activeRoute, setActiveRoute]           = useState("/system-admin/organizations");
 
-  const [filter, setFilter]         = useState<(typeof FILTER_OPTIONS)[number]>("All");
-  const [filterOpen, setFilterOpen] = useState(false);
-  const [search, setSearch]         = useState("");
-  const [page, setPage]             = useState(1);
-  const [perPage, setPerPage]       = useState(10);
+  const [filter, setFilter]             = useState<(typeof FILTER_OPTIONS)[number]>("All");
+  const [filterOpen, setFilterOpen]     = useState(false);
+  const [search, setSearch]             = useState("");
+  const [page, setPage]                 = useState(1);
+  const [perPage, setPerPage]           = useState(10);
   const [statusFilter, setStatusFilter] = useState<"All" | "Active" | "Inactive">("All");
 
   const [data, setData]       = useState<Organization[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError]     = useState<string | null>(null);
+
+  const [detailOrg, setDetailOrg] = useState<Organization | null>(null);
 
   const s = styles(colors, isDark);
 
@@ -138,7 +149,7 @@ export default function OrganizationsScreen() {
           ? new Intl.DateTimeFormat("en-GB", { day: "2-digit", month: "short", year: "numeric" })
               .format(new Date(item.inclusionDate))
           : "—",
-        status: item?.active === true ? "Active" : "Inactive",
+        status: item.status,
       })));
     } catch (err: any) {
       setError(err?.message ?? "Failed to fetch organizations");
@@ -177,10 +188,12 @@ export default function OrganizationsScreen() {
     return pages;
   };
 
-  // ── Card row ── matches reference image: icon + bold name + meta chips + status
   const OrgCard = ({ org, isEven }: { org: Organization; isEven: boolean }) => (
-    <View style={[s.card, isEven && s.cardEven]}>
-      {/* Row 1: icon + name + status */}
+    <TouchableOpacity
+      activeOpacity={0.75}
+      onPress={() => setDetailOrg(org)}
+      style={[s.card, isEven && s.cardEven]}
+    >
       <View style={s.cardRow1}>
         <View style={s.cardIconWrap}>
           <Ionicons name={getTypeIcon(org.type) as any} size={20} color={colors.primary} />
@@ -190,14 +203,13 @@ export default function OrganizationsScreen() {
           <Text style={s.cardType} numberOfLines={1}>{org.type}</Text>
         </View>
         <View style={[s.statusBadge, org.status === "Active" ? s.statusBadgeActive : s.statusBadgeInactive]}>
-          <View style={[s.statusDot, { backgroundColor: org.status === "Active" ? "#22C55E" : "#9CA3AF" }]} />
-          <Text style={[s.statusText, { color: org.status === "Active" ? "#16A34A" : "#6B7280" }]}>
+          <View style={[s.statusDot, { backgroundColor: org.status === "Active" ? "#22C55E" : "#EF4444" }]} />
+          <Text style={[s.statusText, { color: org.status === "Active" ? "#16A34A" : isDark ? "#F1F5F9" : "#ff0000" }]}>
             {org.status}
           </Text>
         </View>
       </View>
 
-      {/* Row 2: ID + date metadata */}
       <View style={s.cardMeta}>
         <Ionicons name="barcode-outline" size={13} color={isDark ? "#64748B" : "#9CA3AF"} />
         <Text style={s.cardMetaText}>ID: {org.orgId}</Text>
@@ -205,62 +217,105 @@ export default function OrganizationsScreen() {
         <Ionicons name="calendar-outline" size={13} color={isDark ? "#64748B" : "#9CA3AF"} />
         <Text style={s.cardMetaText}>{org.inclusionDate}</Text>
       </View>
-
-      {/* Row 3: admins */}
-      {org.admin.length > 0 && (
-        <View style={s.adminRow}>
-          <Ionicons name="person-circle-outline" size={14} color={isDark ? "#64748B" : "#9CA3AF"} />
-          <View style={{ flex: 1 }}>
-            {org.admin.slice(0, 2).map((admin, i) => (
-              <Text key={i} style={s.adminText} numberOfLines={1}>
-                {admin.fullName}{admin.fdhId ? ` · ${admin.fdhId}` : ""}
-              </Text>
-            ))}
-            {org.admin.length > 2 && (
-              <Text style={s.adminMore}>+{org.admin.length - 2} more</Text>
-            )}
-          </View>
-          <TouchableOpacity style={s.detailsBtn} onPress={() => {}}>
-            <Ionicons name="chevron-forward" size={14} color={colors.primary} />
-          </TouchableOpacity>
-        </View>
-      )}
-    </View>
+    </TouchableOpacity>
   );
+
+  const DetailModal = () => {
+    if (!detailOrg) return null;
+    const org = detailOrg;
+    return (
+      <Modal
+        visible={!!detailOrg}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setDetailOrg(null)}
+      >
+        <TouchableOpacity
+          style={s.detailBackdrop}
+          activeOpacity={1}
+          onPress={() => setDetailOrg(null)}
+        />
+        <View style={s.detailWrapper} pointerEvents="box-none">
+          <View style={s.detailCard}>
+
+            <View style={s.detailHeader}>
+              <View style={{ flex: 1 }}>
+                <Text style={s.detailName}>{org.organizationName}</Text>
+                <View style={s.detailTypeBadge}>
+                  <Text style={s.detailTypeBadgeText}>{org.type.toUpperCase()}</Text>
+                </View>
+              </View>
+              <TouchableOpacity
+                onPress={() => setDetailOrg(null)}
+                hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+                style={s.detailCloseBtn}
+              >
+                <Ionicons name="close" size={20} color={isDark ? "#94A3B8" : "#6B7280"} />
+              </TouchableOpacity>
+            </View>
+
+            <View style={s.detailInfoRow}>
+              <View style={s.detailInfoBox}>
+                <Text style={s.detailInfoLabel}>SYSTEM ID</Text>
+                <Text style={s.detailInfoValue}>#{org.orgId}</Text>
+              </View>
+              <View style={s.detailInfoBox}>
+                <Text style={s.detailInfoLabel}>JOINED ON</Text>
+                <Text style={s.detailInfoValue}>{org.inclusionDate}</Text>
+              </View>
+            </View>
+
+            <View style={s.detailAdminSection}>
+              <Text style={s.detailAdminTitle}>Administrator</Text>
+
+              {org.admin.length === 0 ? (
+                <Text style={s.detailNoAdmin}>No administrator assigned.</Text>
+              ) : (
+                org.admin.map((admin, i) => {
+                  const initials = getInitials(admin.fullName);
+                  const bgColor  = avatarColor(admin.fullName);
+                  return (
+                    <View key={i} style={[s.detailAdminRow, i > 0 && { marginTop: 12, paddingTop: 12, borderTopWidth: 1, borderTopColor: isDark ? "#1E293B" : "#F1F5F9" }]}>
+                      <View style={[s.detailAvatar, { backgroundColor: bgColor }]}>
+                        <Text style={s.detailAvatarText}>{initials}</Text>
+                      </View>
+                      <View style={{ flex: 1 }}>
+                        <Text style={s.detailAdminName}>{admin.fullName}</Text>
+                        {admin.fdhId ? (
+                          <Text style={s.detailAdminFdhId}>{admin.fdhId}</Text>
+                        ) : null}
+                        {admin.roleName ? (
+                          <Text style={s.detailAdminRole}>{admin.roleName}</Text>
+                        ) : null}
+                        {admin.phone ? (
+                          <Text style={s.detailAdminRole}>{admin.phone}</Text>
+                        ) : null}
+                      </View>
+                    </View>
+                  );
+                })
+              )}
+            </View>
+
+          </View>
+        </View>
+      </Modal>
+    );
+  };
 
   return (
     <SafeAreaProvider>
       <SafeAreaView style={s.safeArea}>
 
-        {/* ══ HEADER ══ */}
+        {/* ══ HEADER with back arrow + title + description ══ */}
         <View style={s.header}>
-          <TouchableOpacity onPress={() => router.back()} style={s.headerBtn}>
-            <Ionicons name="arrow-back" size={20} color={colors.primary} />
+          <TouchableOpacity style={s.backBox} onPress={() => router.back()}>
+            <Ionicons name="arrow-back" size={18} color={colors.primary} />
           </TouchableOpacity>
-
-          <View style={s.headerCenter}>
-            <Image source={require("../../assets/images/icon.png")} style={s.headerLogo} resizeMode="contain" />
+          <View style={{ flex: 1 }}>
+            <Text style={s.headerTitle}>Organizations</Text>
+            <Text style={s.headerSub}>Manage and view all organizations</Text>
           </View>
-
-          <TouchableOpacity style={s.headerRight} onPress={() => setSwitcherVisible(true)}>
-            <View style={s.headerGreet}>
-              <Text style={s.hiText}>Hi Retro!</Text>
-              <Text style={s.adminIdText}>System Admin</Text>
-            </View>
-            <View style={s.avatarCircle}>
-              <Ionicons name="person" size={18} color="#fff" />
-            </View>
-          </TouchableOpacity>
-
-          <TouchableOpacity onPress={() => setNavOpen(true)} style={s.headerBtn}>
-            <Ionicons name="menu-outline" size={26} color={colors.primary} />
-          </TouchableOpacity>
-        </View>
-
-        {/* ══ TITLE ══ */}
-        <View style={s.titleSection}>
-          <Text style={s.pageTitle}>Organizations</Text>
-          <Text style={s.pageSubtitle}>Manage and view all organizations</Text>
         </View>
 
         {/* ══ SEARCH + FILTER ROW ══ */}
@@ -289,8 +344,11 @@ export default function OrganizationsScreen() {
         </View>
 
         {/* ══ TYPE FILTER CHIPS ══ */}
-        <ScrollView horizontal showsHorizontalScrollIndicator={false}
-          style={s.typeChipRow} contentContainerStyle={{ paddingHorizontal: 14, gap: 8, paddingVertical: 8 }}>
+        <ScrollView
+          horizontal showsHorizontalScrollIndicator={false}
+          style={s.typeChipRow}
+          contentContainerStyle={{ paddingHorizontal: 14, gap: 8, paddingVertical: 8 }}
+        >
           {FILTER_OPTIONS.map((opt) => (
             <TouchableOpacity
               key={opt}
@@ -338,26 +396,40 @@ export default function OrganizationsScreen() {
                 {filtered.length > 0 ? `${startIdx}–${endIdx} of ${filtered.length}` : "No results"}
               </Text>
               <View style={s.footerRight}>
-                {/* Per page */}
                 <View style={s.perPageRow}>
                   {PER_PAGE_OPTIONS.map((n) => (
-                    <TouchableOpacity key={`pp-${n}`} style={[s.perPageBtn, perPage === n && s.perPageBtnActive]} onPress={() => setPerPage(n)}>
+                    <TouchableOpacity
+                      key={`pp-${n}`}
+                      style={[s.perPageBtn, perPage === n && s.perPageBtnActive]}
+                      onPress={() => setPerPage(n)}
+                    >
                       <Text style={[s.perPageText, perPage === n && s.perPageTextActive]}>{n}</Text>
                     </TouchableOpacity>
                   ))}
                 </View>
-                {/* Pages */}
                 <ScrollView horizontal showsHorizontalScrollIndicator={false}>
                   <View style={s.paginationRow}>
-                    <TouchableOpacity style={[s.pageBtn, page === 1 && s.pageBtnDisabled]} onPress={() => setPage((p) => Math.max(1, p - 1))} disabled={page === 1}>
+                    <TouchableOpacity
+                      style={[s.pageBtn, page === 1 && s.pageBtnDisabled]}
+                      onPress={() => setPage((p) => Math.max(1, p - 1))}
+                      disabled={page === 1}
+                    >
                       <Ionicons name="chevron-back" size={13} color={isDark ? "#94A3B8" : "#374151"} />
                     </TouchableOpacity>
                     {getPageNumbers().map((n) => (
-                      <TouchableOpacity key={`pg-${n}`} style={[s.pageBtn, n === page && s.pageBtnActive]} onPress={() => setPage(n)}>
+                      <TouchableOpacity
+                        key={`pg-${n}`}
+                        style={[s.pageBtn, n === page && s.pageBtnActive]}
+                        onPress={() => setPage(n)}
+                      >
                         <Text style={[s.pageBtnText, n === page && s.pageBtnActiveText]}>{n}</Text>
                       </TouchableOpacity>
                     ))}
-                    <TouchableOpacity style={[s.pageBtn, page === totalPages && s.pageBtnDisabled]} onPress={() => setPage((p) => Math.min(totalPages, p + 1))} disabled={page === totalPages}>
+                    <TouchableOpacity
+                      style={[s.pageBtn, page === totalPages && s.pageBtnDisabled]}
+                      onPress={() => setPage((p) => Math.min(totalPages, p + 1))}
+                      disabled={page === totalPages}
+                    >
                       <Ionicons name="chevron-forward" size={13} color={isDark ? "#94A3B8" : "#374151"} />
                     </TouchableOpacity>
                   </View>
@@ -367,7 +439,10 @@ export default function OrganizationsScreen() {
           </View>
         )}
 
-        {/* ══ FILTER DRAWER (left, shopping-style) ══ */}
+        {/* ══ DETAIL MODAL ══ */}
+        <DetailModal />
+
+        {/* ══ FILTER DRAWER ══ */}
         <Modal visible={filterOpen} transparent animationType="fade" onRequestClose={() => setFilterOpen(false)}>
           <TouchableOpacity style={s.backdrop} activeOpacity={1} onPress={() => setFilterOpen(false)} />
           <View style={[s.filterDrawer, { backgroundColor: isDark ? "#0F172A" : "#FFFFFF" }]}>
@@ -382,8 +457,6 @@ export default function OrganizationsScreen() {
             </View>
 
             <ScrollView showsVerticalScrollIndicator={false} style={{ flex: 1 }}>
-
-              {/* Organization Type */}
               <View style={s.filterSection}>
                 <Text style={s.filterSectionTitle}>ORGANIZATION TYPE</Text>
                 {FILTER_OPTIONS.map((opt) => (
@@ -398,7 +471,6 @@ export default function OrganizationsScreen() {
 
               <View style={s.filterDivider} />
 
-              {/* Status */}
               <View style={s.filterSection}>
                 <Text style={s.filterSectionTitle}>STATUS</Text>
                 {(["All", "Active", "Inactive"] as const).map((opt) => (
@@ -410,7 +482,6 @@ export default function OrganizationsScreen() {
                   </TouchableOpacity>
                 ))}
               </View>
-
               <View style={{ height: 24 }} />
             </ScrollView>
 
@@ -445,10 +516,17 @@ export default function OrganizationsScreen() {
                 {NAV_ITEMS.map((item, i) => {
                   const isActive = activeRoute === item.route;
                   return (
-                    <TouchableOpacity key={`nav-${i}`} style={[s.navItem, isActive && s.navItemActive]} onPress={() => handleNav(item.route)} activeOpacity={0.7}>
+                    <TouchableOpacity
+                      key={`nav-${i}`}
+                      style={[s.navItem, isActive && s.navItemActive]}
+                      onPress={() => handleNav(item.route)}
+                      activeOpacity={0.7}
+                    >
                       <Ionicons name={item.icon as any} size={19} color={isActive ? colors.primary : isDark ? "#94A3B8" : "#64748B"} />
                       <Text style={[s.navLabel, isActive && s.navLabelActive]}>{item.label}</Text>
-                      {item.hasChildren && <Ionicons name="chevron-down" size={13} color={isDark ? "#94A3B8" : "#64748B"} style={{ marginLeft: "auto" }} />}
+                      {item.hasChildren && (
+                        <Ionicons name="chevron-down" size={13} color={isDark ? "#94A3B8" : "#64748B"} style={{ marginLeft: "auto" }} />
+                      )}
                     </TouchableOpacity>
                   );
                 })}
@@ -487,37 +565,18 @@ function styles(colors: any, isDark: boolean) {
   return StyleSheet.create({
     safeArea: { flex: 1, backgroundColor: BG },
 
+    // ── UPDATED HEADER (matches hospital-group style) ──
     header: {
-      flexDirection: "row", alignItems: "center",
-      paddingHorizontal: 12,
-      paddingTop: Platform.OS === "android" ? 10 : 4,
-      paddingBottom: 10,
-      borderBottomWidth: 1, borderBottomColor: BORDER,
-      backgroundColor: SURFACE, gap: 6,
+      flexDirection: "row", alignItems: "center", gap: 10,
+      paddingHorizontal: 14, paddingVertical: 12,
+      backgroundColor: SURFACE, borderBottomWidth: 1, borderBottomColor: BORDER,
     },
-    headerBtn: {
-      width: 38, height: 38, borderRadius: 10,
-      backgroundColor: isDark ? "#1E293B" : "#F1F5F9",
-      alignItems: "center", justifyContent: "center",
+    backBox: {
+      width: 34, height: 34, borderRadius: 8,
+      backgroundColor: PRIMARY + "18", alignItems: "center", justifyContent: "center",
     },
-    headerCenter:  { flex: 1, alignItems: "center" },
-    headerLogo:    { width: 40, height: 40 },
-    headerRight:   { flexDirection: "row", alignItems: "center", gap: 6 },
-    headerGreet:   { alignItems: "flex-end" },
-    hiText:        { fontSize: 12, fontWeight: "700", color: TEXT },
-    adminIdText:   { fontSize: 10, color: MUTED },
-    avatarCircle: {
-      width: 32, height: 32, borderRadius: 16,
-      backgroundColor: PRIMARY, alignItems: "center", justifyContent: "center",
-    },
-
-    titleSection: {
-      backgroundColor: SURFACE,
-      paddingHorizontal: 16, paddingVertical: 14,
-      borderBottomWidth: 1, borderBottomColor: BORDER,
-    },
-    pageTitle:    { fontSize: 18, fontWeight: "800", color: TEXT },
-    pageSubtitle: { fontSize: 12, color: MUTED, marginTop: 2 },
+    headerTitle: { fontSize: 15, fontWeight: "700", color: TEXT },
+    headerSub:   { fontSize: 11, color: MUTED, marginTop: 1 },
 
     searchRow: {
       flexDirection: "row", alignItems: "center", gap: 8,
@@ -527,7 +586,8 @@ function styles(colors: any, isDark: boolean) {
     searchBox: {
       flex: 1, flexDirection: "row", alignItems: "center", gap: 8,
       borderWidth: 1, borderColor: BORDER, borderRadius: 10,
-      paddingHorizontal: 10, paddingVertical: 9, backgroundColor: isDark ? "#1E293B" : "#F9FAFB",
+      paddingHorizontal: 10, paddingVertical: 9,
+      backgroundColor: isDark ? "#1E293B" : "#F9FAFB",
     },
     searchInput:   { flex: 1, fontSize: 14, color: TEXT, padding: 0 },
     filterIconBtn: {
@@ -540,13 +600,13 @@ function styles(colors: any, isDark: boolean) {
     typeChipRow: { backgroundColor: SURFACE, borderBottomWidth: 1, borderBottomColor: BORDER, flexGrow: 0 },
     typeChip: {
       paddingHorizontal: 14, paddingVertical: 6, borderRadius: 20,
-      borderWidth: 1, borderColor: BORDER, backgroundColor: isDark ? "#1E293B" : "#F9FAFB",
+      borderWidth: 1, borderColor: BORDER,
+      backgroundColor: isDark ? "#1E293B" : "#F9FAFB",
     },
     typeChipActive:     { backgroundColor: PRIMARY, borderColor: PRIMARY },
     typeChipText:       { fontSize: 13, color: TEXT, fontWeight: "500" },
     typeChipTextActive: { color: "#fff", fontWeight: "700" },
 
-    // Card
     card: {
       backgroundColor: CARD, marginHorizontal: 12, marginVertical: 4,
       borderRadius: 12, padding: 14,
@@ -559,7 +619,8 @@ function styles(colors: any, isDark: boolean) {
     cardRow1: { flexDirection: "row", alignItems: "center", marginBottom: 8, gap: 10 },
     cardIconWrap: {
       width: 40, height: 40, borderRadius: 10,
-      backgroundColor: PRIMARY + "18", alignItems: "center", justifyContent: "center",
+      backgroundColor: PRIMARY + "18",
+      alignItems: "center", justifyContent: "center",
     },
     cardName: { fontSize: 15, fontWeight: "700", color: TEXT },
     cardType: { fontSize: 12, color: MUTED, marginTop: 1 },
@@ -569,7 +630,10 @@ function styles(colors: any, isDark: boolean) {
       paddingHorizontal: 8, paddingVertical: 4, borderRadius: 20,
     },
     statusBadgeActive:   { backgroundColor: isDark ? "#052E16" : "#DCFCE7" },
-    statusBadgeInactive: { backgroundColor: isDark ? "#450A0A" : "#FEE2E2" },
+    statusBadgeInactive: {
+      backgroundColor: isDark ? "#ffffff" : "#ebd1d1",
+      borderWidth: 0, borderColor: isDark ? "#fff8f8" : "#ffffff",
+    },
     statusDot:  { width: 6, height: 6, borderRadius: 3 },
     statusText: { fontSize: 12, fontWeight: "600" },
 
@@ -585,7 +649,6 @@ function styles(colors: any, isDark: boolean) {
     adminMore:  { fontSize: 11, color: MUTED, marginTop: 2 },
     detailsBtn: { padding: 4 },
 
-    // Footer
     footer: {
       flexDirection: "row", alignItems: "center", justifyContent: "space-between",
       paddingHorizontal: 14, paddingVertical: 10,
@@ -606,20 +669,102 @@ function styles(colors: any, isDark: boolean) {
     pageBtnText:       { fontSize: 12, color: TEXT },
     pageBtnActiveText: { color: "#fff", fontWeight: "700" },
 
-    // States
     centerState:     { flex: 1, justifyContent: "center", alignItems: "center", gap: 10, padding: 40, minHeight: 200 },
     centerStateText: { color: MUTED, fontSize: 14 },
-    errorTitle:      { fontSize: 18, fontWeight: "700", color: "#EF4444" },
+    errorTitle:      { fontSize: 18, fontWeight: "700", color: "#ff0000" },
     errorSub:        { color: MUTED, marginTop: 4, textAlign: "center", paddingHorizontal: 20 },
     retryBtn:        { marginTop: 12, paddingHorizontal: 24, paddingVertical: 10, borderRadius: 8 },
     retryText:       { color: "#fff", fontWeight: "600" },
-
-    // Backdrop
     backdrop: { position: "absolute", top: 0, left: 0, right: 0, bottom: 0, backgroundColor: "rgba(0,0,0,0.45)" },
+    detailBackdrop: {
+      position: "absolute", top: 0, left: 0, right: 0, bottom: 0,
+      backgroundColor: "rgba(0,0,0,0.45)",
+    },
+    detailWrapper: {
+      flex: 1, alignItems: "center", justifyContent: "center",
+      paddingHorizontal: 20,
+    },
+    detailCard: {
+      width: "100%", backgroundColor: SURFACE,
+      borderRadius: 20, padding: 22,
+      shadowColor: "#000", shadowOffset: { width: 0, height: 8 },
+      shadowOpacity: 0.18, shadowRadius: 24, elevation: 16,
+    },
 
-    // Left filter drawer
+    detailHeader: {
+      flexDirection: "row", alignItems: "flex-start",
+      marginBottom: 18,
+    },
+    detailName: {
+      fontSize: 22, fontWeight: "800", color: TEXT,
+      marginBottom: 8,
+    },
+    detailTypeBadge: {
+      alignSelf: "flex-start",
+      backgroundColor: isDark ? "#1E293B" : "#EFF6FF",
+      borderRadius: 6, paddingHorizontal: 10, paddingVertical: 4,
+      borderWidth: 1, borderColor: isDark ? "#334155" : "#BFDBFE",
+    },
+    detailTypeBadgeText: {
+      fontSize: 11, fontWeight: "700",
+      color: PRIMARY, letterSpacing: 0.5,
+    },
+    detailCloseBtn: {
+      width: 32, height: 32, borderRadius: 16,
+      backgroundColor: isDark ? "#1E293B" : "#F3F4F6",
+      alignItems: "center", justifyContent: "center",
+      marginLeft: 8, marginTop: 2,
+    },
+
+    detailInfoRow: {
+      flexDirection: "row", gap: 10, marginBottom: 16,
+    },
+    detailInfoBox: {
+      flex: 1,
+      backgroundColor: isDark ? "#0F172A" : "#F8FAFC",
+      borderRadius: 10, padding: 14,
+      borderWidth: 1, borderColor: isDark ? "#1E293B" : "#E5E7EB",
+    },
+    detailInfoLabel: {
+      fontSize: 10, fontWeight: "700", color: MUTED,
+      letterSpacing: 0.6, marginBottom: 6,
+    },
+    detailInfoValue: {
+      fontSize: 16, fontWeight: "700", color: TEXT,
+    },
+
+    detailAdminSection: {
+      borderWidth: 1, borderColor: isDark ? "#1E293B" : "#E5E7EB",
+      borderRadius: 12, padding: 14,
+    },
+    detailAdminTitle: {
+      fontSize: 15, fontWeight: "700", color: PRIMARY,
+      marginBottom: 14,
+    },
+    detailNoAdmin: { fontSize: 13, color: MUTED, fontStyle: "italic" },
+    detailAdminRow: {
+      flexDirection: "row", alignItems: "center", gap: 12,
+    },
+    detailAvatar: {
+      width: 46, height: 46, borderRadius: 23,
+      alignItems: "center", justifyContent: "center",
+      flexShrink: 0,
+    },
+    detailAvatarText: {
+      fontSize: 18, fontWeight: "800", color: "#fff",
+    },
+    detailAdminName: {
+      fontSize: 15, fontWeight: "700", color: TEXT, marginBottom: 2,
+    },
+    detailAdminFdhId: {
+      fontSize: 13, color: PRIMARY, fontWeight: "500", marginBottom: 1,
+    },
+    detailAdminRole: {
+      fontSize: 12, color: MUTED,
+    },
+
     filterDrawer: {
-      position: "absolute", top: 0, left: 0, bottom: 0,
+      position: "absolute", top: 0, right: 0, bottom: 0,
       width: SIDEBAR_WIDTH,
       paddingTop: Platform.OS === "android" ? 40 : 54,
       shadowColor: "#000", shadowOffset: { width: 4, height: 0 },
@@ -654,7 +799,6 @@ function styles(colors: any, isDark: boolean) {
     radioInner:       { width: 8, height: 8, borderRadius: 4, backgroundColor: PRIMARY },
     filterDivider:    { height: 1, backgroundColor: isDark ? "#1E293B" : "#F1F5F9" },
 
-    // Right nav drawer
     navDrawer: {
       position: "absolute", top: 0, right: 0, bottom: 0,
       width: NAV_SIDEBAR_WIDTH,

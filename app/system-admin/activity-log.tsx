@@ -19,7 +19,6 @@ import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import ProfileSwitcher from "../../components/ProfileSwitcher";
 import { useLang } from "../../context/LangContext";
 
-// ── Types ──────────────────────────────────────────────────────────────
 interface ActivityLogEntry {
   id: string;
   userName: string;
@@ -31,7 +30,6 @@ interface ActivityLogEntry {
   status: string;
 }
 
-// ── Constants ──────────────────────────────────────────────────────────
 const NAV_SIDEBAR_WIDTH    = 260;
 const FILTER_SIDEBAR_WIDTH = 260;
 const PAGE_SIZE            = 50;
@@ -82,7 +80,6 @@ const getActionStyle = (action: string) => {
   return key ? ACTION_COLORS[key] : { bg: "#F3F4F6", text: "#374151" };
 };
 
-// ── Token helper ───────────────────────────────────────────────────────
 async function getOrFetchToken(): Promise<string | null> {
   try {
     const stored = await AsyncStorage.getItem("fdh_access_token");
@@ -102,19 +99,16 @@ async function getOrFetchToken(): Promise<string | null> {
   } catch { return null; }
 }
 
-// ──────────────────────────────────────────────────────────────────────
 export default function ActivityLogScreen() {
   const router = useRouter();
   const { colors, theme } = useLang();
   const isDark = theme === "dark";
 
-  // Sidebar states
-  const [navOpen, setNavOpen]       = useState(false);   // right nav drawer
-  const [filterOpen, setFilterOpen] = useState(false);   // left filter drawer
+  const [navOpen, setNavOpen]       = useState(false);
+  const [filterOpen, setFilterOpen] = useState(false);
   const [switcherVisible, setSwitcherVisible] = useState(false);
   const [activeRoute, setActiveRoute] = useState("/system-admin/activity-log");
 
-  // Filter states
   const [activeTab, setActiveTab]           = useState<"system" | "fhir">("system");
   const [searchIn, setSearchIn]             = useState("All Fields");
   const [search, setSearch]                 = useState("");
@@ -127,7 +121,6 @@ export default function ActivityLogScreen() {
   const [consentValidated, setConsentValidated] = useState(false);
   const [isEnabled, setIsEnabled]           = useState(false);
 
-  // Data states
   const [data, setData]             = useState<ActivityLogEntry[]>([]);
   const [loading, setLoading]       = useState(true);
   const [error, setError]           = useState<string | null>(null);
@@ -247,8 +240,6 @@ export default function ActivityLogScreen() {
     consentValidated, isEnabled, includeDeleted,
   ].filter(Boolean).length;
 
-  // ── Sub-components ─────────────────────────────────────────────────
-
   const Checkbox = ({ value, onToggle, label }: { value: boolean; onToggle: () => void; label: string }) => (
     <TouchableOpacity style={s.checkboxRow} onPress={onToggle} activeOpacity={0.7}>
       <View style={[s.checkbox, value && s.checkboxChecked]}>
@@ -258,12 +249,10 @@ export default function ActivityLogScreen() {
     </TouchableOpacity>
   );
 
-  // Card-style row matching the reference image
   const LogCard = ({ entry, isEven }: { entry: ActivityLogEntry; isEven: boolean }) => {
     const ac = getActionStyle(entry.actionSummary);
     return (
       <View style={[s.card, isEven && s.cardEven]}>
-        {/* Row 1: user + action badge + status */}
         <View style={s.cardRow1}>
           <View style={s.cardAvatarWrap}>
             <View style={s.cardAvatar}>
@@ -279,7 +268,6 @@ export default function ActivityLogScreen() {
           </View>
         </View>
 
-        {/* Row 2: target + IP */}
         <View style={s.cardMeta}>
           <Ionicons name="layers-outline" size={13} color={isDark ? "#64748B" : "#9CA3AF"} />
           <Text style={s.cardMetaText} numberOfLines={1}>{entry.targetSummary}</Text>
@@ -288,7 +276,6 @@ export default function ActivityLogScreen() {
           <Text style={s.cardMetaText} numberOfLines={1}>{entry.requestIp}</Text>
         </View>
 
-        {/* Row 3: date + status */}
         <View style={s.cardFooter}>
           <Ionicons name="time-outline" size={12} color={isDark ? "#475569" : "#CBD5E1"} />
           <Text style={s.cardDate}>{entry.dateTime}</Text>
@@ -302,38 +289,23 @@ export default function ActivityLogScreen() {
     );
   };
 
-  // ── Render ─────────────────────────────────────────────────────────
   return (
     <SafeAreaProvider>
       <SafeAreaView style={s.safeArea}>
 
-        {/* ══ HEADER ══ */}
+        {/* ══ HEADER with back arrow + title + description ══ */}
         <View style={s.header}>
-          <TouchableOpacity onPress={() => router.back()} style={s.headerBtn}>
-            <Ionicons name="arrow-back" size={20} color={colors.primary} />
+          <TouchableOpacity style={s.backBox} onPress={() => router.back()}>
+            <Ionicons name="arrow-back" size={18} color={colors.primary} />
           </TouchableOpacity>
-          <View style={s.headerCenter}>
-            <Image source={require("../../assets/images/icon.png")} style={s.headerLogo} resizeMode="contain" />
+          <View style={{ flex: 1 }}>
+            <Text style={s.headerTitle}>Activity Log</Text>
+            <Text style={s.headerSub}>Track system and FHIR activity</Text>
           </View>
-
-          <TouchableOpacity style={s.headerRight} onPress={() => setSwitcherVisible(true)}>
-            <View style={s.headerGreet}>
-              <Text style={s.hiText}>Hi Retro!</Text>
-              <Text style={s.adminIdText}>System Admin</Text>
-            </View>
-            <View style={s.avatarCircle}>
-              <Ionicons name="person" size={18} color="#fff" />
-            </View>
-          </TouchableOpacity>
-
-          <TouchableOpacity onPress={() => setNavOpen(true)} style={s.headerBtn}>
-            <Ionicons name="menu-outline" size={26} color={colors.primary} />
-          </TouchableOpacity>
         </View>
 
-        {/* ══ PAGE TITLE + TABS ══ */}
-        <View style={s.titleSection}>
-          <Text style={s.pageTitle}>Activity Log</Text>
+        {/* ══ TABS ══ */}
+        <View style={s.tabSection}>
           <View style={s.tabRow}>
             {(["system", "fhir"] as const).map((tab) => (
               <TouchableOpacity
@@ -431,7 +403,6 @@ export default function ActivityLogScreen() {
               )}
             </ScrollView>
 
-            {/* Pagination */}
             <View style={s.footer}>
               <Text style={s.footerCount}>{filtered.length} results</Text>
               <ScrollView horizontal showsHorizontalScrollIndicator={false}>
@@ -453,11 +424,10 @@ export default function ActivityLogScreen() {
           </View>
         )}
 
-        {/* ══ LEFT FILTER DRAWER (shopping-style) ══ */}
+        {/* ══ LEFT FILTER DRAWER ══ */}
         <Modal visible={filterOpen} transparent animationType="fade" onRequestClose={() => setFilterOpen(false)}>
           <TouchableOpacity style={s.backdrop} activeOpacity={1} onPress={() => setFilterOpen(false)} />
           <View style={[s.filterDrawer, { backgroundColor: isDark ? "#0F172A" : "#FFFFFF" }]}>
-            {/* Header */}
             <View style={s.drawerHeader}>
               <Text style={s.drawerTitle}>Filters</Text>
               <TouchableOpacity onPress={clearFilters}>
@@ -469,8 +439,6 @@ export default function ActivityLogScreen() {
             </View>
 
             <ScrollView showsVerticalScrollIndicator={false} style={{ flex: 1 }}>
-
-              {/* Search In */}
               <View style={s.filterSection}>
                 <Text style={s.filterSectionTitle}>SEARCH IN</Text>
                 {SEARCH_IN_OPTIONS.map((opt) => (
@@ -485,7 +453,6 @@ export default function ActivityLogScreen() {
 
               <View style={s.filterDivider} />
 
-              {/* User Role */}
               <View style={s.filterSection}>
                 <Text style={s.filterSectionTitle}>USER ROLE</Text>
                 {USER_ROLE_OPTIONS.map((opt) => (
@@ -500,7 +467,6 @@ export default function ActivityLogScreen() {
 
               <View style={s.filterDivider} />
 
-              {/* Action Type */}
               <View style={s.filterSection}>
                 <Text style={s.filterSectionTitle}>ACTION TYPE</Text>
                 {ACTION_TYPE_OPTIONS.map((opt) => (
@@ -515,7 +481,6 @@ export default function ActivityLogScreen() {
 
               <View style={s.filterDivider} />
 
-              {/* Target Resource */}
               <View style={s.filterSection}>
                 <Text style={s.filterSectionTitle}>TARGET RESOURCE</Text>
                 <View style={s.filterInputBox}>
@@ -531,7 +496,6 @@ export default function ActivityLogScreen() {
 
               <View style={s.filterDivider} />
 
-              {/* Date Range */}
               <View style={s.filterSection}>
                 <Text style={s.filterSectionTitle}>DATE RANGE</Text>
                 <Text style={s.filterSubLabel}>From</Text>
@@ -548,7 +512,6 @@ export default function ActivityLogScreen() {
 
               <View style={s.filterDivider} />
 
-              {/* Toggles */}
               <View style={s.filterSection}>
                 <Text style={s.filterSectionTitle}>OPTIONS</Text>
                 <Checkbox value={consentValidated} onToggle={() => setConsentValidated((v) => !v)} label="Consent Validated" />
@@ -559,7 +522,6 @@ export default function ActivityLogScreen() {
               <View style={{ height: 24 }} />
             </ScrollView>
 
-            {/* Apply button */}
             <View style={s.drawerFooter}>
               <TouchableOpacity
                 style={[s.applyBtn, { backgroundColor: colors.primary }]}
@@ -626,7 +588,6 @@ export default function ActivityLogScreen() {
   );
 }
 
-// ── Styles ─────────────────────────────────────────────────────────────
 function styles(colors: any, isDark: boolean) {
   const BORDER  = isDark ? "#1E293B" : "#E5E7EB";
   const TEXT    = colors.text       ?? (isDark ? "#F1F5F9" : "#111827");
@@ -640,50 +601,31 @@ function styles(colors: any, isDark: boolean) {
   return StyleSheet.create({
     safeArea: { flex: 1, backgroundColor: BG },
 
-    // Header
+    // ── UPDATED HEADER (matches hospital-group style) ──
     header: {
-      flexDirection: "row", alignItems: "center",
-      paddingHorizontal: 12,
-      paddingTop: Platform.OS === "android" ? 10 : 4,
-      paddingBottom: 10,
-      borderBottomWidth: 1, borderBottomColor: BORDER,
-      backgroundColor: SURFACE, gap: 6,
+      flexDirection: "row", alignItems: "center", gap: 10,
+      paddingHorizontal: 14, paddingVertical: 12,
+      backgroundColor: SURFACE, borderBottomWidth: 1, borderBottomColor: BORDER,
     },
-    headerBtn: {
-      width: 38, height: 38, borderRadius: 10,
-      backgroundColor: isDark ? "#1E293B" : "#F1F5F9",
-      alignItems: "center", justifyContent: "center",
+    backBox: {
+      width: 34, height: 34, borderRadius: 8,
+      backgroundColor: PRIMARY + "18", alignItems: "center", justifyContent: "center",
     },
-    filterBadge: {
-      position: "absolute", top: -2, right: -2, width: 16, height: 16,
-      borderRadius: 8, backgroundColor: PRIMARY, alignItems: "center", justifyContent: "center",
-    },
-    filterBadgeText:  { fontSize: 9, color: "#fff", fontWeight: "700" },
-    headerCenter:     { flex: 1, alignItems: "center" },
-    headerLogo:       { width: 40, height: 40 },
-    headerRight:      { flexDirection: "row", alignItems: "center", gap: 6 },
-    headerGreet:      { alignItems: "flex-end" },
-    hiText:           { fontSize: 12, fontWeight: "700", color: TEXT },
-    adminIdText:      { fontSize: 10, color: MUTED },
-    avatarCircle: {
-      width: 32, height: 32, borderRadius: 16,
-      backgroundColor: PRIMARY, alignItems: "center", justifyContent: "center",
-    },
+    headerTitle: { fontSize: 15, fontWeight: "700", color: TEXT },
+    headerSub:   { fontSize: 11, color: MUTED, marginTop: 1 },
 
-    // Title + tabs
-    titleSection: {
+    // Tabs (now separated from header)
+    tabSection: {
       backgroundColor: SURFACE,
-      paddingHorizontal: 16, paddingTop: 12, paddingBottom: 0,
+      paddingHorizontal: 16, paddingBottom: 0,
       borderBottomWidth: 1, borderBottomColor: BORDER,
     },
-    pageTitle: { fontSize: 18, fontWeight: "800", color: TEXT, marginBottom: 10 },
     tabRow:    { flexDirection: "row", gap: 4 },
-    tab:       { paddingHorizontal: 14, paddingVertical: 8, borderBottomWidth: 2, borderBottomColor: "transparent" },
+    tab:       { paddingHorizontal: 14, paddingVertical: 10, borderBottomWidth: 2, borderBottomColor: "transparent" },
     tabActive: { borderBottomColor: PRIMARY },
     tabText:   { fontSize: 13, color: MUTED, fontWeight: "500" },
     tabTextActive: { color: PRIMARY, fontWeight: "700" },
 
-    // Search row (matches organizations layout)
     searchRow: {
       flexDirection: "row", alignItems: "center", gap: 8,
       paddingHorizontal: 12, paddingVertical: 10,
@@ -702,8 +644,12 @@ function styles(colors: any, isDark: boolean) {
       alignItems: "center", justifyContent: "center",
       borderWidth: 1, borderColor: BORDER,
     },
+    filterBadge: {
+      position: "absolute", top: -2, right: -2, width: 16, height: 16,
+      borderRadius: 8, backgroundColor: PRIMARY, alignItems: "center", justifyContent: "center",
+    },
+    filterBadgeText: { fontSize: 9, color: "#fff", fontWeight: "700" },
 
-    // Chips
     chipRow: { flexGrow: 0 },
     chip: {
       flexDirection: "row", alignItems: "center", gap: 4,
@@ -713,7 +659,6 @@ function styles(colors: any, isDark: boolean) {
     },
     chipText: { fontSize: 12, color: PRIMARY, fontWeight: "600" },
 
-    // Card rows
     card: {
       backgroundColor: CARD, marginHorizontal: 12, marginVertical: 4,
       borderRadius: 12, padding: 12,
@@ -744,7 +689,6 @@ function styles(colors: any, isDark: boolean) {
     statusDot:  { width: 6, height: 6, borderRadius: 3 },
     cardStatus: { fontSize: 11, fontWeight: "600" },
 
-    // Pagination / footer
     footer: {
       flexDirection: "row", alignItems: "center", justifyContent: "space-between",
       paddingHorizontal: 14, paddingVertical: 10,
@@ -758,7 +702,6 @@ function styles(colors: any, isDark: boolean) {
     pageBtnText:       { fontSize: 12, color: TEXT },
     pageBtnActiveText: { color: "#fff", fontWeight: "700" },
 
-    // States
     centerState:     { flex: 1, justifyContent: "center", alignItems: "center", gap: 10, padding: 40, minHeight: 200 },
     centerStateText: { color: MUTED, fontSize: 14 },
     errorTitle:      { fontSize: 18, fontWeight: "700", color: "#EF4444" },
@@ -766,12 +709,10 @@ function styles(colors: any, isDark: boolean) {
     retryBtn:        { marginTop: 12, paddingHorizontal: 24, paddingVertical: 10, borderRadius: 8 },
     retryText:       { color: "#fff", fontWeight: "600" },
 
-    // Backdrop
     backdrop: { position: "absolute", top: 0, left: 0, right: 0, bottom: 0, backgroundColor: "rgba(0,0,0,0.45)" },
 
-    // ── LEFT FILTER DRAWER ──────────────────────────────────────
     filterDrawer: {
-      position: "absolute", top: 0, left: 0, bottom: 0,
+      position: "absolute", top: 0, right: 0, bottom: 0,
       width: FILTER_SIDEBAR_WIDTH,
       paddingTop: Platform.OS === "android" ? 40 : 54,
       shadowColor: "#000", shadowOffset: { width: 4, height: 0 },
@@ -793,7 +734,6 @@ function styles(colors: any, isDark: boolean) {
     applyBtn:     { borderRadius: 10, paddingVertical: 13, alignItems: "center" },
     applyBtnText: { color: "#fff", fontSize: 15, fontWeight: "700" },
 
-    // Filter sections
     filterSection:     { paddingHorizontal: 16, paddingVertical: 12 },
     filterSectionTitle:{ fontSize: 10, fontWeight: "800", color: MUTED, letterSpacing: 0.8, marginBottom: 10 },
     filterSubLabel:    { fontSize: 12, color: MUTED, marginBottom: 4 },
@@ -814,13 +754,11 @@ function styles(colors: any, isDark: boolean) {
     filterInputText:  { fontSize: 13, color: TEXT, padding: 0 },
     filterDivider:    { height: 1, backgroundColor: isDark ? "#1E293B" : "#F1F5F9" },
 
-    // Checkbox
     checkboxRow:     { flexDirection: "row", alignItems: "center", gap: 10, paddingVertical: 7 },
     checkbox:        { width: 18, height: 18, borderRadius: 4, borderWidth: 2, borderColor: isDark ? "#334155" : "#D1D5DB", alignItems: "center", justifyContent: "center" },
     checkboxChecked: { backgroundColor: PRIMARY, borderColor: PRIMARY },
     checkboxLabel:   { fontSize: 14, color: TEXT },
 
-    // ── RIGHT NAV DRAWER ────────────────────────────────────────
     navDrawer: {
       position: "absolute", top: 0, right: 0, bottom: 0,
       width: NAV_SIDEBAR_WIDTH,
