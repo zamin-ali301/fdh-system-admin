@@ -1,31 +1,23 @@
-<<<<<<< HEAD
-import { Ionicons } from "@expo/vector-icons";
-import { useRouter } from "expo-router";
-=======
 import Ionicons from "react-native-vector-icons/Ionicons";
 
 
->>>>>>> 5399326 (add new fdh admin account creation screen)
-import React, { useState } from "react";
-import {
-  Alert,
-  FlatList,
-  Modal,
-  SafeAreaView,
-  ScrollView,
-  StyleSheet,
-  Text,
-  TextInput,
-  TouchableOpacity,
-  View,
-} from "react-native";
-import { Colors, useThemeLanguage } from "../context/LangContext";
-<<<<<<< HEAD
-=======
 import { useNavigation } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
+import React, { useState } from "react";
+import {
+    Alert,
+    FlatList,
+    Modal,
+    SafeAreaView,
+    ScrollView,
+    StyleSheet,
+    Text,
+    TextInput,
+    TouchableOpacity,
+    View,
+} from "react-native";
+import { Colors, useThemeLanguage } from "../context/LangContext";
 import type { RootStackParamList } from "../navigation/types";
->>>>>>> 5399326 (add new fdh admin account creation screen)
 
 type Employee = {
   id: string; empId: string; name: string; designation: string;
@@ -34,12 +26,8 @@ type Employee = {
 };
 
 export default function ProfileScreen() {
-<<<<<<< HEAD
-  const router = useRouter();
-=======
   type NavProp = NativeStackNavigationProp<RootStackParamList>;
   const navigation = useNavigation<NavProp>();
->>>>>>> 5399326 (add new fdh admin account creation screen)
   const { t, colors } = useThemeLanguage();
   const [employees, setEmployees]       = useState<Employee[]>([]);
   const [modalVisible, setModalVisible] = useState(false);
@@ -108,11 +96,7 @@ export default function ProfileScreen() {
   return (
     <SafeAreaView style={styles.container}>
       <View style={styles.topBar}>
-<<<<<<< HEAD
-        <TouchableOpacity onPress={() => router.back()}>
-=======
         <TouchableOpacity onPress={() => navigation.goBack()}>
->>>>>>> 5399326 (add new fdh admin account creation screen)
           <Ionicons name="arrow-back" size={24} color={colors.primary} />
         </TouchableOpacity>
         <Text style={styles.topBarTitle}>{t.employeeProfiles}</Text>

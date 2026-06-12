@@ -1,30 +1,22 @@
-<<<<<<< HEAD
-import { Ionicons } from "@expo/vector-icons";
-import { useRouter } from "expo-router";
-=======
 import Ionicons from "react-native-vector-icons/Ionicons";
 
 
->>>>>>> 5399326 (add new fdh admin account creation screen)
-import React, { useState } from "react";
-import {
-  Alert,
-  Modal,
-  SafeAreaView,
-  ScrollView,
-  StyleSheet,
-  Text,
-  TextInput,
-  TouchableOpacity,
-  View,
-} from "react-native";
-import { Colors, useThemeLanguage } from "../context/LangContext";
-<<<<<<< HEAD
-=======
 import { useNavigation } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
+import React, { useState } from "react";
+import {
+    Alert,
+    Modal,
+    SafeAreaView,
+    ScrollView,
+    StyleSheet,
+    Text,
+    TextInput,
+    TouchableOpacity,
+    View,
+} from "react-native";
+import { Colors, useThemeLanguage } from "../context/LangContext";
 import type { RootStackParamList } from "../navigation/types";
->>>>>>> 5399326 (add new fdh admin account creation screen)
 
 type Report = {
   id: string;
@@ -41,12 +33,8 @@ type Report = {
 };
 
 export default function ReportsScreen() {
-<<<<<<< HEAD
-  const router = useRouter();
-=======
   type NavProp = NativeStackNavigationProp<RootStackParamList>;
   const navigation = useNavigation<NavProp>();
->>>>>>> 5399326 (add new fdh admin account creation screen)
   const { t, colors } = useThemeLanguage();
   const [reports, setReports]               = useState<Report[]>([]);
   const [modalVisible, setModalVisible]     = useState(false);
@@ -118,11 +106,7 @@ export default function ReportsScreen() {
     <SafeAreaView style={styles.container}>
       {/* Header */}
       <View style={styles.topBar}>
-<<<<<<< HEAD
-        <TouchableOpacity onPress={() => router.back()}>
-=======
         <TouchableOpacity onPress={() => navigation.goBack()}>
->>>>>>> 5399326 (add new fdh admin account creation screen)
           <Ionicons name="arrow-back" size={24} color={colors.primary} />
         </TouchableOpacity>
         <Text style={styles.topBarTitle}>{t.financialReports}</Text>

@@ -1,35 +1,23 @@
-<<<<<<< HEAD
-import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
-import { useRouter } from "expo-router";
-=======
 import Ionicons from "react-native-vector-icons/Ionicons";
 import MaterialCommunityIcons from "react-native-vector-icons/MaterialCommunityIcons";
 
 
->>>>>>> 5399326 (add new fdh admin account creation screen)
-import React, { useState } from "react";
-import {
-  Image, Modal, Platform, SafeAreaView, ScrollView,
-  StyleSheet, Switch, Text, TouchableOpacity, View,
-} from "react-native";
-import { useLang } from "../context/LangContext";
-<<<<<<< HEAD
-=======
 import { useNavigation } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
+import React, { useState } from "react";
+import {
+    Image, Modal, Platform, SafeAreaView, ScrollView,
+    StyleSheet, Switch, Text, TouchableOpacity, View,
+} from "react-native";
+import { useLang } from "../context/LangContext";
 import type { RootStackParamList } from "../navigation/types";
->>>>>>> 5399326 (add new fdh admin account creation screen)
 
 const TAB_HEIGHT = 70;
 const FAB_SIZE   = 64;
 
 export default function HomeScreen() {
-<<<<<<< HEAD
-  const router = useRouter();
-=======
   type NavProp = NativeStackNavigationProp<RootStackParamList>;
   const navigation = useNavigation<NavProp>();
->>>>>>> 5399326 (add new fdh admin account creation screen)
   const { t, colors, theme, toggleTheme, language, setLanguage } = useLang();
   const [menuVisible, setMenuVisible] = useState(false);
 
@@ -103,11 +91,7 @@ export default function HomeScreen() {
                 <TouchableOpacity
                   key={item.label}
                   style={[s.menuItem, { backgroundColor: colors.primaryLight }]}
-<<<<<<< HEAD
-                  onPress={() => router.push(item.route as any)}
-=======
                   onPress={() => navigation.navigate(item.route as any)}
->>>>>>> 5399326 (add new fdh admin account creation screen)
                 >
                   {item.icon}
                   <Text style={[s.menuLabel, { color: colors.text }]}>{item.label}</Text>
@@ -120,19 +104,11 @@ export default function HomeScreen() {
 
       {/* Tab bar */}
       <View style={[s.tabBar, { backgroundColor: colors.primary }]}>
-<<<<<<< HEAD
-        <TouchableOpacity style={s.tabItem} onPress={() => router.push("/home")}>
-          <Ionicons name="home" size={22} color="#fff" />
-          <Text style={s.tabLabel}>{t.back.replace("Back","Home") || "Home"}</Text>
-        </TouchableOpacity>
-        <TouchableOpacity style={s.tabItem} onPress={() => router.push("/panel")}>
-=======
         <TouchableOpacity style={s.tabItem} onPress={() => navigation.navigate("/home")}>
           <Ionicons name="home" size={22} color="#fff" />
           <Text style={s.tabLabel}>{t.back.replace("Back","Home") || "Home"}</Text>
         </TouchableOpacity>
         <TouchableOpacity style={s.tabItem} onPress={() => navigation.navigate("/panel")}>
->>>>>>> 5399326 (add new fdh admin account creation screen)
           <Ionicons name="grid-outline" size={22} color="#fff" />
           <Text style={s.tabLabel}>Dashboard</Text>
         </TouchableOpacity>
@@ -141,19 +117,11 @@ export default function HomeScreen() {
             <Image source={require("../assets/images/icon.png")} style={s.fabLogo} resizeMode="contain" />
           </TouchableOpacity>
         </View>
-<<<<<<< HEAD
-        <TouchableOpacity style={s.tabItem} onPress={() => router.push("/insurance")}>
-          <MaterialCommunityIcons name="shield-check-outline" size={22} color="#fff" />
-          <Text style={s.tabLabel}>Insurance</Text>
-        </TouchableOpacity>
-        <TouchableOpacity style={s.tabItem} onPress={() => router.push("/corporate-profile" as any)}>
-=======
         <TouchableOpacity style={s.tabItem} onPress={() => navigation.navigate("/insurance")}>
           <MaterialCommunityIcons name="shield-check-outline" size={22} color="#fff" />
           <Text style={s.tabLabel}>Insurance</Text>
         </TouchableOpacity>
         <TouchableOpacity style={s.tabItem} onPress={() => navigation.navigate("/corporate-profile" as any)}>
->>>>>>> 5399326 (add new fdh admin account creation screen)
           <Ionicons name="person-circle-outline" size={22} color="#fff" />
           <Text style={s.tabLabel}>{t.profile}</Text>
         </TouchableOpacity>

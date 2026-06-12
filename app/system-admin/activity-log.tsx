@@ -1,36 +1,27 @@
 // app/system-admin/activity-log.tsx
-<<<<<<< HEAD
-import { Ionicons } from "@expo/vector-icons";
-import AsyncStorage from "@react-native-async-storage/async-storage";
-import { useRouter } from "expo-router";
-=======
 import Ionicons from "react-native-vector-icons/Ionicons";
 
 import AsyncStorage from "@react-native-async-storage/async-storage";
 
->>>>>>> 5399326 (add new fdh admin account creation screen)
+import { useNavigation } from "@react-navigation/native";
+import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import React, { useCallback, useEffect, useState } from "react";
 import {
-  ActivityIndicator,
-  Image,
-  Modal,
-  Platform,
-  ScrollView,
-  StyleSheet,
-  Text,
-  TextInput,
-  TouchableOpacity,
-  View,
+    ActivityIndicator,
+    Image,
+    Modal,
+    Platform,
+    ScrollView,
+    StyleSheet,
+    Text,
+    TextInput,
+    TouchableOpacity,
+    View,
 } from "react-native";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import ProfileSwitcher from "../../components/ProfileSwitcher";
 import { useLang } from "../../context/LangContext";
-<<<<<<< HEAD
-=======
-import { useNavigation } from "@react-navigation/native";
-import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import type { RootStackParamList } from "../../navigation/types";
->>>>>>> 5399326 (add new fdh admin account creation screen)
 
 interface ActivityLogEntry {
   id: string;
@@ -41,8 +32,6 @@ interface ActivityLogEntry {
   requestIp: string;
   dateTime: string;
   status: string;
-<<<<<<< HEAD
-=======
   userId?: string;
   phone?: string;
   userNumber?: string;
@@ -54,7 +43,6 @@ interface ActivityLogEntry {
   consentValidated?: boolean;
   isEnabled?: boolean;
   isDeleted?: boolean;
->>>>>>> 5399326 (add new fdh admin account creation screen)
 }
 
 const NAV_SIDEBAR_WIDTH    = 260;
@@ -127,12 +115,8 @@ async function getOrFetchToken(): Promise<string | null> {
 }
 
 export default function ActivityLogScreen() {
-<<<<<<< HEAD
-  const router = useRouter();
-=======
   type NavProp = NativeStackNavigationProp<RootStackParamList>;
   const navigation = useNavigation<NavProp>();
->>>>>>> 5399326 (add new fdh admin account creation screen)
   const { colors, theme } = useLang();
   const isDark = theme === "dark";
 
@@ -141,12 +125,9 @@ export default function ActivityLogScreen() {
   const [switcherVisible, setSwitcherVisible] = useState(false);
   const [activeRoute, setActiveRoute] = useState("/system-admin/activity-log");
 
-<<<<<<< HEAD
-=======
   const [detailEntry, setDetailEntry] = useState<ActivityLogEntry | null>(null);
   const [detailOpen, setDetailOpen]   = useState(false);
 
->>>>>>> 5399326 (add new fdh admin account creation screen)
   const [activeTab, setActiveTab]           = useState<"system" | "fhir">("system");
   const [searchIn, setSearchIn]             = useState("All Fields");
   const [search, setSearch]                 = useState("");
@@ -213,26 +194,6 @@ export default function ActivityLogScreen() {
       Array.isArray(json)              ? json            : [];
 
     setTotalCount(json?.data?.totalCount ?? json?.data?.total ?? json?.totalCount ?? list.length);
-<<<<<<< HEAD
-    setData(list.map((item: any, idx: number) => ({
-      id:            item?.id?.toString() ?? idx.toString(),
-      userName:      item?.userName      ?? item?.username  ?? item?.user       ?? "—",
-      roleName:      item?.roleName      ?? item?.role                          ?? "—",
-      actionSummary: item?.actionSummary ?? item?.action    ?? item?.actionType ?? "—",
-      targetSummary: item?.targetSummary ?? item?.target    ?? item?.resource   ?? "—",
-      requestIp:     item?.requestIpAddress ?? item?.ipAddress ?? item?.ip      ?? "—",
-      dateTime: (() => {
-        const raw = item?.submittedDate ?? item?.createdAt ?? item?.timestamp ?? item?.date;
-        if (!raw) return "—";
-        try { return new Date(raw).toLocaleString("en-US", { month: "numeric", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit", hour12: true }); }
-        catch { return raw; }
-      })(),
-      status: item?.status ?? (item?.isDeleted ? "Deleted" : "Active"),
-    })));
-    setPage(pageNum);
-  };
-
-=======
     setData(list.map((item: any, idx: number) => {
       const fmtDate = (raw: any, withSec = false) => {
         if (!raw) return "—";
@@ -275,16 +236,11 @@ export default function ActivityLogScreen() {
     setDetailOpen(true);
   };
 
->>>>>>> 5399326 (add new fdh admin account creation screen)
   const handleNav = (route: string) => {
     setActiveRoute(route);
     setNavOpen(false);
     if (route === activeRoute) return;
-<<<<<<< HEAD
-    router.replace(route as any);
-=======
     navigation.reset({ index: 0, routes: [{ name: route as any }] });
->>>>>>> 5399326 (add new fdh admin account creation screen)
   };
 
   const clearFilters = () => {
@@ -339,14 +295,6 @@ export default function ActivityLogScreen() {
   const LogCard = ({ entry, isEven }: { entry: ActivityLogEntry; isEven: boolean }) => {
     const ac = getActionStyle(entry.actionSummary);
     return (
-<<<<<<< HEAD
-      <View style={[s.card, isEven && s.cardEven]}>
-        <View style={s.cardRow1}>
-          <View style={s.cardAvatarWrap}>
-            <View style={s.cardAvatar}>
-              <Text style={s.cardAvatarText}>{entry.userName.charAt(0).toUpperCase()}</Text>
-            </View>
-=======
       <TouchableOpacity
         style={[s.card, isEven && s.cardEven]}
         onPress={() => openDetail(entry)}
@@ -355,7 +303,6 @@ export default function ActivityLogScreen() {
         <View style={s.cardRow1}>
           <View style={s.cardAvatar}>
             <Text style={s.cardAvatarText}>{entry.userName.charAt(0).toUpperCase()}</Text>
->>>>>>> 5399326 (add new fdh admin account creation screen)
           </View>
           <View style={{ flex: 1 }}>
             <Text style={s.cardName} numberOfLines={1}>{entry.userName}</Text>
@@ -365,10 +312,6 @@ export default function ActivityLogScreen() {
             <Text style={[s.actionBadgeText, { color: ac.text }]}>{entry.actionSummary.toUpperCase()}</Text>
           </View>
         </View>
-<<<<<<< HEAD
-
-=======
->>>>>>> 5399326 (add new fdh admin account creation screen)
         <View style={s.cardMeta}>
           <Ionicons name="layers-outline" size={13} color={isDark ? "#64748B" : "#9CA3AF"} />
           <Text style={s.cardMetaText} numberOfLines={1}>{entry.targetSummary}</Text>
@@ -376,10 +319,6 @@ export default function ActivityLogScreen() {
           <Ionicons name="wifi-outline" size={13} color={isDark ? "#64748B" : "#9CA3AF"} />
           <Text style={s.cardMetaText} numberOfLines={1}>{entry.requestIp}</Text>
         </View>
-<<<<<<< HEAD
-
-=======
->>>>>>> 5399326 (add new fdh admin account creation screen)
         <View style={s.cardFooter}>
           <Ionicons name="time-outline" size={12} color={isDark ? "#475569" : "#CBD5E1"} />
           <Text style={s.cardDate}>{entry.dateTime}</Text>
@@ -389,12 +328,6 @@ export default function ActivityLogScreen() {
             {entry.status}
           </Text>
         </View>
-<<<<<<< HEAD
-      </View>
-    );
-  };
-
-=======
       </TouchableOpacity>
     );
   };
@@ -441,20 +374,13 @@ export default function ActivityLogScreen() {
     </Text>
   );
 
->>>>>>> 5399326 (add new fdh admin account creation screen)
   return (
     <SafeAreaProvider>
       <SafeAreaView style={s.safeArea}>
 
-<<<<<<< HEAD
-        {/* ══ HEADER with back arrow + title + description ══ */}
-        <View style={s.header}>
-          <TouchableOpacity style={s.backBox} onPress={() => router.back()}>
-=======
         {/* ══ HEADER ══ */}
         <View style={s.header}>
           <TouchableOpacity style={s.backBox} onPress={() => navigation.goBack()}>
->>>>>>> 5399326 (add new fdh admin account creation screen)
             <Ionicons name="arrow-back" size={18} color={colors.primary} />
           </TouchableOpacity>
           <View style={{ flex: 1 }}>
@@ -510,12 +436,8 @@ export default function ActivityLogScreen() {
 
         {/* ══ ACTIVE FILTER CHIPS ══ */}
         {(userRole !== "All Roles" || actionType !== "All Actions" || includeDeleted) && (
-<<<<<<< HEAD
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} style={s.chipRow} contentContainerStyle={{ paddingHorizontal: 14, gap: 8, paddingVertical: 6 }}>
-=======
           <ScrollView horizontal showsHorizontalScrollIndicator={false} style={s.chipRow}
             contentContainerStyle={{ paddingHorizontal: 14, gap: 8, paddingVertical: 6 }}>
->>>>>>> 5399326 (add new fdh admin account creation screen)
             {userRole !== "All Roles" && (
               <TouchableOpacity style={s.chip} onPress={() => setUserRole("All Roles")}>
                 <Text style={s.chipText}>{userRole}</Text>
@@ -588,8 +510,6 @@ export default function ActivityLogScreen() {
           </View>
         )}
 
-<<<<<<< HEAD
-=======
         {/* ══ ACTIVITY LOG DETAIL MODAL ══ */}
         <Modal
           visible={detailOpen}
@@ -731,7 +651,6 @@ export default function ActivityLogScreen() {
           </View>
         </Modal>
 
->>>>>>> 5399326 (add new fdh admin account creation screen)
         {/* ══ LEFT FILTER DRAWER ══ */}
         <Modal visible={filterOpen} transparent animationType="fade" onRequestClose={() => setFilterOpen(false)}>
           <TouchableOpacity style={s.backdrop} activeOpacity={1} onPress={() => setFilterOpen(false)} />
@@ -745,10 +664,6 @@ export default function ActivityLogScreen() {
                 <Ionicons name="close" size={22} color={isDark ? "#fff" : "#1E293B"} />
               </TouchableOpacity>
             </View>
-<<<<<<< HEAD
-
-=======
->>>>>>> 5399326 (add new fdh admin account creation screen)
             <ScrollView showsVerticalScrollIndicator={false} style={{ flex: 1 }}>
               <View style={s.filterSection}>
                 <Text style={s.filterSectionTitle}>SEARCH IN</Text>
@@ -761,13 +676,7 @@ export default function ActivityLogScreen() {
                   </TouchableOpacity>
                 ))}
               </View>
-<<<<<<< HEAD
-
               <View style={s.filterDivider} />
-
-=======
-              <View style={s.filterDivider} />
->>>>>>> 5399326 (add new fdh admin account creation screen)
               <View style={s.filterSection}>
                 <Text style={s.filterSectionTitle}>USER ROLE</Text>
                 {USER_ROLE_OPTIONS.map((opt) => (
@@ -779,13 +688,7 @@ export default function ActivityLogScreen() {
                   </TouchableOpacity>
                 ))}
               </View>
-<<<<<<< HEAD
-
               <View style={s.filterDivider} />
-
-=======
-              <View style={s.filterDivider} />
->>>>>>> 5399326 (add new fdh admin account creation screen)
               <View style={s.filterSection}>
                 <Text style={s.filterSectionTitle}>ACTION TYPE</Text>
                 {ACTION_TYPE_OPTIONS.map((opt) => (
@@ -797,13 +700,7 @@ export default function ActivityLogScreen() {
                   </TouchableOpacity>
                 ))}
               </View>
-<<<<<<< HEAD
-
               <View style={s.filterDivider} />
-
-=======
-              <View style={s.filterDivider} />
->>>>>>> 5399326 (add new fdh admin account creation screen)
               <View style={s.filterSection}>
                 <Text style={s.filterSectionTitle}>TARGET RESOURCE</Text>
                 <View style={s.filterInputBox}>
@@ -816,13 +713,7 @@ export default function ActivityLogScreen() {
                   />
                 </View>
               </View>
-<<<<<<< HEAD
-
               <View style={s.filterDivider} />
-
-=======
-              <View style={s.filterDivider} />
->>>>>>> 5399326 (add new fdh admin account creation screen)
               <View style={s.filterSection}>
                 <Text style={s.filterSectionTitle}>DATE RANGE</Text>
                 <Text style={s.filterSubLabel}>From</Text>
@@ -836,28 +727,15 @@ export default function ActivityLogScreen() {
                     placeholderTextColor={isDark ? "#475569" : "#9CA3AF"} value={toDate} onChangeText={setToDate} />
                 </View>
               </View>
-<<<<<<< HEAD
-
               <View style={s.filterDivider} />
-
-=======
-              <View style={s.filterDivider} />
->>>>>>> 5399326 (add new fdh admin account creation screen)
               <View style={s.filterSection}>
                 <Text style={s.filterSectionTitle}>OPTIONS</Text>
                 <Checkbox value={consentValidated} onToggle={() => setConsentValidated((v) => !v)} label="Consent Validated" />
                 <Checkbox value={isEnabled}        onToggle={() => setIsEnabled((v) => !v)}        label="Is Enabled" />
                 <Checkbox value={includeDeleted}   onToggle={() => setIncludeDeleted((v) => !v)}   label="Include Deleted" />
               </View>
-<<<<<<< HEAD
-
               <View style={{ height: 24 }} />
             </ScrollView>
-
-=======
-              <View style={{ height: 24 }} />
-            </ScrollView>
->>>>>>> 5399326 (add new fdh admin account creation screen)
             <View style={s.drawerFooter}>
               <TouchableOpacity
                 style={[s.applyBtn, { backgroundColor: colors.primary }]}
@@ -883,10 +761,6 @@ export default function ActivityLogScreen() {
                 <Ionicons name="close" size={22} color={isDark ? "#fff" : "#1E293B"} />
               </TouchableOpacity>
             </View>
-<<<<<<< HEAD
-
-=======
->>>>>>> 5399326 (add new fdh admin account creation screen)
             <ScrollView showsVerticalScrollIndicator={false} style={{ flex: 1 }}>
               <View style={s.navSection}>
                 {NAV_ITEMS.map((item, i) => {
@@ -940,10 +814,6 @@ function styles(colors: any, isDark: boolean) {
   return StyleSheet.create({
     safeArea: { flex: 1, backgroundColor: BG },
 
-<<<<<<< HEAD
-    // ── UPDATED HEADER (matches hospital-group style) ──
-=======
->>>>>>> 5399326 (add new fdh admin account creation screen)
     header: {
       flexDirection: "row", alignItems: "center", gap: 10,
       paddingHorizontal: 14, paddingVertical: 12,
@@ -956,10 +826,6 @@ function styles(colors: any, isDark: boolean) {
     headerTitle: { fontSize: 15, fontWeight: "700", color: TEXT },
     headerSub:   { fontSize: 11, color: MUTED, marginTop: 1 },
 
-<<<<<<< HEAD
-    // Tabs (now separated from header)
-=======
->>>>>>> 5399326 (add new fdh admin account creation screen)
     tabSection: {
       backgroundColor: SURFACE,
       paddingHorizontal: 16, paddingBottom: 0,
@@ -1014,10 +880,6 @@ function styles(colors: any, isDark: boolean) {
     cardEven: { backgroundColor: CARD2 },
 
     cardRow1: { flexDirection: "row", alignItems: "center", marginBottom: 8, gap: 10 },
-<<<<<<< HEAD
-    cardAvatarWrap: {},
-=======
->>>>>>> 5399326 (add new fdh admin account creation screen)
     cardAvatar: {
       width: 38, height: 38, borderRadius: 19,
       backgroundColor: PRIMARY + "20", alignItems: "center", justifyContent: "center",
@@ -1075,20 +937,6 @@ function styles(colors: any, isDark: boolean) {
     drawerTitle:    { fontSize: 16, fontWeight: "800", color: isDark ? "#F1F5F9" : "#1E293B", flex: 1 },
     drawerSubtitle: { fontSize: 10, color: MUTED, marginTop: 1 },
     clearAllText:   { fontSize: 13, fontWeight: "600" },
-<<<<<<< HEAD
-    drawerFooter: {
-      padding: 14, borderTopWidth: 1,
-      borderTopColor: isDark ? "#1E293B" : "#E5E7EB",
-    },
-    applyBtn:     { borderRadius: 10, paddingVertical: 13, alignItems: "center" },
-    applyBtnText: { color: "#fff", fontSize: 15, fontWeight: "700" },
-
-    filterSection:     { paddingHorizontal: 16, paddingVertical: 12 },
-    filterSectionTitle:{ fontSize: 10, fontWeight: "800", color: MUTED, letterSpacing: 0.8, marginBottom: 10 },
-    filterSubLabel:    { fontSize: 12, color: MUTED, marginBottom: 4 },
-    filterOption:      { flexDirection: "row", alignItems: "center", gap: 10, paddingVertical: 7 },
-    filterOptionText:  { fontSize: 14, color: TEXT },
-=======
     drawerFooter:   { padding: 14, borderTopWidth: 1, borderTopColor: isDark ? "#1E293B" : "#E5E7EB" },
     applyBtn:       { borderRadius: 10, paddingVertical: 13, alignItems: "center" },
     applyBtnText:   { color: "#fff", fontSize: 15, fontWeight: "700" },
@@ -1098,7 +946,6 @@ function styles(colors: any, isDark: boolean) {
     filterSubLabel:     { fontSize: 12, color: MUTED, marginBottom: 4 },
     filterOption:       { flexDirection: "row", alignItems: "center", gap: 10, paddingVertical: 7 },
     filterOptionText:   { fontSize: 14, color: TEXT },
->>>>>>> 5399326 (add new fdh admin account creation screen)
     radioOuter: {
       width: 18, height: 18, borderRadius: 9,
       borderWidth: 2, borderColor: isDark ? "#334155" : "#D1D5DB",
@@ -1111,13 +958,8 @@ function styles(colors: any, isDark: boolean) {
       borderRadius: 8, paddingHorizontal: 10, paddingVertical: 8,
       backgroundColor: isDark ? "#1E293B" : "#F9FAFB",
     },
-<<<<<<< HEAD
-    filterInputText:  { fontSize: 13, color: TEXT, padding: 0 },
-    filterDivider:    { height: 1, backgroundColor: isDark ? "#1E293B" : "#F1F5F9" },
-=======
     filterInputText: { fontSize: 13, color: TEXT, padding: 0 },
     filterDivider:   { height: 1, backgroundColor: isDark ? "#1E293B" : "#F1F5F9" },
->>>>>>> 5399326 (add new fdh admin account creation screen)
 
     checkboxRow:     { flexDirection: "row", alignItems: "center", gap: 10, paddingVertical: 7 },
     checkbox:        { width: 18, height: 18, borderRadius: 4, borderWidth: 2, borderColor: isDark ? "#334155" : "#D1D5DB", alignItems: "center", justifyContent: "center" },
@@ -1131,11 +973,7 @@ function styles(colors: any, isDark: boolean) {
       shadowColor: "#000", shadowOffset: { width: -4, height: 0 },
       shadowOpacity: 0.18, shadowRadius: 16, elevation: 24,
     },
-<<<<<<< HEAD
-    navSection:      { paddingHorizontal: 10, paddingTop: 4 },
-=======
     navSection:    { paddingHorizontal: 10, paddingTop: 4 },
->>>>>>> 5399326 (add new fdh admin account creation screen)
     navItem: {
       flexDirection: "row", alignItems: "center",
       paddingHorizontal: 12, paddingVertical: 11,

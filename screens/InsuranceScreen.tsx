@@ -1,14 +1,11 @@
 // screens/InsuranceScreen.tsx  — fix imports only
 
-<<<<<<< HEAD
-import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
-import { useRouter } from "expo-router";
-=======
 import Ionicons from "react-native-vector-icons/Ionicons";
 import MaterialCommunityIcons from "react-native-vector-icons/MaterialCommunityIcons";
 
 
->>>>>>> 5399326 (add new fdh admin account creation screen)
+import { useNavigation } from "@react-navigation/native";
+import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import React, { useCallback, useEffect, useState } from "react";
 import {
   ActivityIndicator,
@@ -24,14 +21,9 @@ import {
   View,
 } from "react-native";
 import { Colors, useThemeLanguage } from "../context/LangContext";
+import type { RootStackParamList } from "../navigation/types";
 import { getCorporatePanelInvoices } from "../services/insuranceApi";
 import { InsuranceRecord, mapPanelInvoiceToRecord } from "../utils/insuranceMapper";
-<<<<<<< HEAD
-=======
-import { useNavigation } from "@react-navigation/native";
-import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
-import type { RootStackParamList } from "../navigation/types";
->>>>>>> 5399326 (add new fdh admin account creation screen)
 
 
 // Local form shape (for the Add modal — still manual entry)
@@ -48,12 +40,8 @@ const EMPTY_FORM: InsuranceForm = {
 };
 
 export default function InsuranceScreen() {
-<<<<<<< HEAD
-  const router = useRouter();
-=======
   type NavProp = NativeStackNavigationProp<RootStackParamList>;
   const navigation = useNavigation<NavProp>();
->>>>>>> 5399326 (add new fdh admin account creation screen)
   const { t, colors } = useThemeLanguage();
 
   // ── State ────────────────────────────────────────────────────────────────────
@@ -154,11 +142,7 @@ export default function InsuranceScreen() {
 
       {/* Top Bar */}
       <View style={s.topBar}>
-<<<<<<< HEAD
-        <TouchableOpacity onPress={() => router.back()}>
-=======
         <TouchableOpacity onPress={() => navigation.goBack()}>
->>>>>>> 5399326 (add new fdh admin account creation screen)
           <Ionicons name="arrow-back" size={24} color={colors.primary} />
         </TouchableOpacity>
         <Text style={s.topBarTitle}>{t.insuranceMgmt}</Text>

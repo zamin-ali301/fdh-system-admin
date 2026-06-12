@@ -1,63 +1,16 @@
-<<<<<<< HEAD
-import { ResizeMode, Video } from "expo-av";
-import { useRouter } from "expo-router";
-import * as SplashScreen from "expo-splash-screen";
-import React, { useEffect, useRef } from "react";
-import { Dimensions, StyleSheet, View } from "react-native";
-
-SplashScreen.preventAutoHideAsync();
-=======
 // app/SplashVideo.tsx
-import React, { useEffect, useRef } from "react";
-import { Dimensions, StyleSheet, View } from "react-native";
-import Video from "react-native-video";
 import { useNavigation } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
+import React, { useEffect } from "react";
+import { Dimensions, StyleSheet, View } from "react-native";
+import Video from "react-native-video";
 import type { RootStackParamList } from "../navigation/types";
 
 type NavProp = NativeStackNavigationProp<RootStackParamList>;
->>>>>>> 5399326 (add new fdh admin account creation screen)
 
 const { width, height } = Dimensions.get("window");
 
 export default function SplashVideo() {
-<<<<<<< HEAD
-  const router = useRouter();
-  const videoRef = useRef<Video>(null);
-
-  useEffect(() => {
-    SplashScreen.hideAsync();
-
-    // Fallback: if video never fires didJustFinish (e.g. codec issue on device),
-    // navigate after 5 seconds regardless
-    const fallback = setTimeout(() => {
-      router.replace("/login");
-    }, 5000);
-
-    return () => clearTimeout(fallback);
-  }, []);
-
-  const handlePlaybackStatusUpdate = (status: any) => {
-    if (status.didJustFinish) {
-      router.replace("/login");
-    }
-  };
-
-  return (
-    <View style={styles.container}>
-      <Video
-        ref={videoRef}
-        source={require("../assets/video/Portrait.mp4")}
-        style={styles.video}
-        resizeMode={ResizeMode.COVER}
-        shouldPlay
-        isLooping={false}
-        isMuted={false}
-        volume={1.0}
-        onPlaybackStatusUpdate={handlePlaybackStatusUpdate}
-        onLoad={() => videoRef.current?.playAsync()}
-        onError={() => router.replace("/login")}
-=======
   const navigation = useNavigation<NavProp>();
 
   const goToLogin = () => {
@@ -82,7 +35,6 @@ export default function SplashVideo() {
         repeat={false}
         onEnd={goToLogin}
         onError={goToLogin}
->>>>>>> 5399326 (add new fdh admin account creation screen)
       />
     </View>
   );

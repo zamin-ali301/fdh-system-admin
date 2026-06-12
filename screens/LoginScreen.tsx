@@ -1,11 +1,12 @@
-<<<<<<< HEAD
-import { Ionicons } from "@expo/vector-icons";
-import { useRouter } from "expo-router";
-=======
 // screens/LoginScreen.tsx
-import Ionicons from "react-native-vector-icons/Ionicons";
 import AsyncStorage from "@react-native-async-storage/async-storage";
->>>>>>> 5399326 (add new fdh admin account creation screen)
+import { useNavigation } from "@react-navigation/native";
+import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
+import {
+  createUserWithEmailAndPassword,
+  signInWithEmailAndPassword,
+} from "firebase/auth";
+import { doc, setDoc } from "firebase/firestore";
 import React, { useState } from "react";
 import {
   ActivityIndicator,
@@ -20,19 +21,10 @@ import {
   TouchableOpacity,
   View,
 } from "react-native";
-import { Colors, useLang } from "../context/LangContext";
-<<<<<<< HEAD
-import { loginUser } from "../controllers/authController";
-=======
-import { useNavigation } from "@react-navigation/native";
-import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
+import Ionicons from "react-native-vector-icons/Ionicons";
 import type { RootStackParamList } from "../App";
+import { Colors, useLang } from "../context/LangContext";
 import { auth, db } from "../services/firebase";
-import {
-  signInWithEmailAndPassword,
-  createUserWithEmailAndPassword,
-} from "firebase/auth";
-import { doc, setDoc } from "firebase/firestore";
 
 const API_BASE = "http://68.178.167.169/fdh";
 
@@ -43,18 +35,12 @@ const toFirebaseEmail = (username: string): string => {
   if (username.includes("@")) return username.toLowerCase().trim();
   return `${username.toLowerCase().trim().replace(/[^a-z0-9]/g, "_")}@fdhadminapp.internal`;
 };
->>>>>>> 5399326 (add new fdh admin account creation screen)
 
 export default function LoginScreen() {
   const [email, setEmail]               = useState("");
   const [password, setPassword]         = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading]           = useState(false);
-<<<<<<< HEAD
-  const router = useRouter();
-  const { t, colors } = useLang();
-
-=======
   const navigation                      = useNavigation<NavProp>();
   const { t, colors }                   = useLang();
 
@@ -163,26 +149,11 @@ export default function LoginScreen() {
   };
 
   // ─── Main Sign-In Handler ────────────────────────────────────────────────────
->>>>>>> 5399326 (add new fdh admin account creation screen)
   const handleSignIn = async () => {
     if (!email.trim() || !password.trim()) {
       Alert.alert(t.error, "Please enter your email and password.");
       return;
     }
-<<<<<<< HEAD
-    try {
-      setLoading(true);
-      await loginUser(email.trim(), password);
-      router.replace("/home");
-    } catch (error: any) {
-      let message = "Login failed. Please try again.";
-      if (error.code === "auth/user-not-found")     message = "No account found with this email.";
-      if (error.code === "auth/wrong-password")     message = "Incorrect password. Please try again.";
-      if (error.code === "auth/invalid-email")      message = "Please enter a valid email address.";
-      if (error.code === "auth/too-many-requests")  message = "Too many attempts. Please try again later.";
-      if (error.code === "auth/invalid-credential") message = "Invalid email or password.";
-      Alert.alert(t.loginFailed, message);
-=======
 
     try {
       setLoading(true);
@@ -260,16 +231,12 @@ export default function LoginScreen() {
     } catch (e: any) {
       console.log("=== NETWORK ERROR ===", e);
       Alert.alert("Network Error", e?.message ?? "Could not reach server.");
->>>>>>> 5399326 (add new fdh admin account creation screen)
     } finally {
       setLoading(false);
     }
   };
 
-<<<<<<< HEAD
-=======
   // ─── Render ──────────────────────────────────────────────────────────────────
->>>>>>> 5399326 (add new fdh admin account creation screen)
   const styles = createStyles(colors);
 
   return (
@@ -335,17 +302,11 @@ export default function LoginScreen() {
         {/* Forgot Password */}
         <TouchableOpacity
           style={styles.forgotContainer}
-<<<<<<< HEAD
-          onPress={() => router.push("/forgot-password")}
-=======
           onPress={() => navigation.navigate("ForgotPassword")}
->>>>>>> 5399326 (add new fdh admin account creation screen)
         >
           <Text style={styles.forgotText}>{t.forgotPassword}</Text>
         </TouchableOpacity>
 
-<<<<<<< HEAD
-=======
         {/* TEMP TEST BUTTON - remove after debugging */}
         <TouchableOpacity
           style={{
@@ -360,7 +321,6 @@ export default function LoginScreen() {
           <Text style={{ color: "#fff", fontWeight: "700" }}>TEST API</Text>
         </TouchableOpacity>
 
->>>>>>> 5399326 (add new fdh admin account creation screen)
         {/* Sign In Button */}
         <View style={styles.buttonRow}>
           <TouchableOpacity
@@ -379,11 +339,7 @@ export default function LoginScreen() {
         {/* Create Account */}
         <View style={styles.createAccountRow}>
           <Text style={styles.noAccountText}>{t.noAccount}</Text>
-<<<<<<< HEAD
-          <TouchableOpacity onPress={() => router.push("/signup")}>
-=======
           <TouchableOpacity onPress={() => navigation.navigate("Signup")}>
->>>>>>> 5399326 (add new fdh admin account creation screen)
             <Text style={styles.createAccountText}>{t.createAccount}</Text>
           </TouchableOpacity>
         </View>
@@ -394,50 +350,6 @@ export default function LoginScreen() {
   );
 }
 
-<<<<<<< HEAD
-function createStyles(colors: Colors) {
-  return StyleSheet.create({
-    container:     { flex: 1, backgroundColor: colors.background },
-    scrollContent: { flexGrow: 1, paddingHorizontal: 24, paddingTop: 50, paddingBottom: 30 },
-    logoContainer: { alignItems: "flex-start", marginBottom: 32 },
-    logo:          { width: 100, height: 100 },
-    titleContainer:{ marginBottom: 32 },
-    welcomeText:   { fontSize: 18, color: colors.textSecondary, fontWeight: "400" },
-    appName:       { fontSize: 26, color: colors.text, fontWeight: "700", marginTop: 2 },
-    signInLabel:   { fontSize: 18, color: colors.textSecondary, fontWeight: "400", marginTop: 6 },
-    inputContainer:{ marginBottom: 16, position: "relative" },
-    input: {
-      backgroundColor: colors.inputBg,
-      borderRadius: 10,
-      paddingHorizontal: 16,
-      paddingVertical: 14,
-      fontSize: 15,
-      color: colors.inputText,
-      borderWidth: 1,
-      borderColor: colors.border,
-      shadowColor: colors.shadow,
-      shadowOffset: { width: 0, height: 1 },
-      shadowOpacity: colors.shadowOpacity,
-      shadowRadius: 4,
-      elevation: 2,
-    },
-    passwordInput:       { paddingRight: 50 },
-    eyeIcon:             { position: "absolute", right: 14, top: "50%", transform: [{ translateY: -11 }] },
-    forgotContainer:     { alignItems: "flex-end", marginBottom: 24 },
-    forgotText:          { color: colors.primary, fontWeight: "600", fontSize: 14 },
-    buttonRow:           { marginBottom: 24 },
-    signInBtn: {
-      backgroundColor: colors.primary,
-      borderRadius: 10,
-      paddingVertical: 14,
-      alignItems: "center",
-    },
-    signInText:          { color: "#fff", fontWeight: "700", fontSize: 15 },
-    createAccountRow:    { flexDirection: "row", justifyContent: "center", marginBottom: 30 },
-    noAccountText:       { color: colors.textSecondary, fontSize: 14 },
-    createAccountText:   { color: colors.primary, fontWeight: "700", fontSize: 14 },
-    illustrationContainer: { flex: 1, minHeight: 120 },
-=======
 // ─── Styles ────────────────────────────────────────────────────────────────────
 function createStyles(colors: Colors) {
   return StyleSheet.create({
@@ -548,6 +460,5 @@ function createStyles(colors: Colors) {
       flex:      1,
       minHeight: 120,
     },
->>>>>>> 5399326 (add new fdh admin account creation screen)
   });
 }

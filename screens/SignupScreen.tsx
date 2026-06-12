@@ -1,32 +1,24 @@
-<<<<<<< HEAD
-import { Ionicons } from "@expo/vector-icons";
-import { useRouter } from "expo-router";
-=======
 import Ionicons from "react-native-vector-icons/Ionicons";
 
 
->>>>>>> 5399326 (add new fdh admin account creation screen)
+import { useNavigation } from "@react-navigation/native";
+import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import React, { useState } from "react";
 import {
-  ActivityIndicator,
-  Alert,
-  KeyboardAvoidingView,
-  Platform,
-  ScrollView,
-  StyleSheet,
-  Text,
-  TextInput,
-  TouchableOpacity,
-  View,
+    ActivityIndicator,
+    Alert,
+    KeyboardAvoidingView,
+    Platform,
+    ScrollView,
+    StyleSheet,
+    Text,
+    TextInput,
+    TouchableOpacity,
+    View,
 } from "react-native";
 import { Colors, useThemeLanguage } from "../context/LangContext";
 import { registerUser } from "../controllers/authController";
-<<<<<<< HEAD
-=======
-import { useNavigation } from "@react-navigation/native";
-import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import type { RootStackParamList } from "../navigation/types";
->>>>>>> 5399326 (add new fdh admin account creation screen)
 
 export default function SignupScreen() {
   const [fullName, setFullName]               = useState("");
@@ -36,12 +28,8 @@ export default function SignupScreen() {
   const [confirmPassword, setConfirmPassword] = useState("");
   const [showPassword, setShowPassword]       = useState(false);
   const [loading, setLoading]                 = useState(false);
-<<<<<<< HEAD
-  const router = useRouter();
-=======
   type NavProp = NativeStackNavigationProp<RootStackParamList>;
   const navigation = useNavigation<NavProp>();
->>>>>>> 5399326 (add new fdh admin account creation screen)
   const { t, colors } = useThemeLanguage();   // ← fixed hook
 
   const handleRegister = async () => {
@@ -65,11 +53,7 @@ export default function SignupScreen() {
         role:     "corporate_admin",
       });
       Alert.alert(t.success, "Account created successfully!", [
-<<<<<<< HEAD
-        { text: "OK", onPress: () => router.replace("/login") },
-=======
         { text: "OK", onPress: () => navigation.reset({ index: 0, routes: [{ name: "Login" }] }) },
->>>>>>> 5399326 (add new fdh admin account creation screen)
       ]);
     } catch (error: any) {
       let message = "Registration failed. Please try again.";
@@ -186,11 +170,7 @@ export default function SignupScreen() {
         {/* Sign In Link */}
         <View style={styles.createAccountRow}>
           <Text style={styles.noAccountText}>{t.alreadyHaveAccount}</Text>
-<<<<<<< HEAD
-          <TouchableOpacity onPress={() => router.push("/login")}>
-=======
           <TouchableOpacity onPress={() => navigation.navigate("/login")}>
->>>>>>> 5399326 (add new fdh admin account creation screen)
             <Text style={styles.createAccountText}>{t.signIn}</Text>
           </TouchableOpacity>
         </View>

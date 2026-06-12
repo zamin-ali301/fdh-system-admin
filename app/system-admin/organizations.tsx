@@ -1,34 +1,26 @@
 // app/system-admin/organizations.tsx
-<<<<<<< HEAD
-import { Ionicons } from "@expo/vector-icons";
-import { useRouter } from "expo-router";
-=======
 import Ionicons from "react-native-vector-icons/Ionicons";
 
 
->>>>>>> 5399326 (add new fdh admin account creation screen)
+import { useNavigation } from "@react-navigation/native";
+import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import React, { useEffect, useState } from "react";
 import {
-  ActivityIndicator,
-  Image,
-  Modal,
-  Platform,
-  ScrollView,
-  StyleSheet,
-  Text,
-  TextInput,
-  TouchableOpacity,
-  View,
+    ActivityIndicator,
+    Image,
+    Modal,
+    Platform,
+    ScrollView,
+    StyleSheet,
+    Text,
+    TextInput,
+    TouchableOpacity,
+    View,
 } from "react-native";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import ProfileSwitcher from "../../components/ProfileSwitcher";
 import { useLang } from "../../context/LangContext";
-<<<<<<< HEAD
-=======
-import { useNavigation } from "@react-navigation/native";
-import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import type { RootStackParamList } from "../../navigation/types";
->>>>>>> 5399326 (add new fdh admin account creation screen)
 
 interface Admin {
   userId: number;
@@ -106,12 +98,8 @@ const avatarColor = (name: string) =>
   AVATAR_COLORS[name.charCodeAt(0) % AVATAR_COLORS.length];
 
 export default function OrganizationsScreen() {
-<<<<<<< HEAD
-  const router = useRouter();
-=======
   type NavProp = NativeStackNavigationProp<RootStackParamList>;
   const navigation = useNavigation<NavProp>();
->>>>>>> 5399326 (add new fdh admin account creation screen)
   const { colors, theme } = useLang();
   const isDark = theme === "dark";
 
@@ -179,11 +167,7 @@ export default function OrganizationsScreen() {
     setActiveRoute(route);
     setNavOpen(false);
     if (route === activeRoute) return;
-<<<<<<< HEAD
-    router.replace(route as any);
-=======
     navigation.reset({ index: 0, routes: [{ name: route as any }] });
->>>>>>> 5399326 (add new fdh admin account creation screen)
   };
 
   const filtered = data.filter((org) => {
@@ -330,11 +314,7 @@ export default function OrganizationsScreen() {
 
         {/* ══ HEADER with back arrow + title + description ══ */}
         <View style={s.header}>
-<<<<<<< HEAD
-          <TouchableOpacity style={s.backBox} onPress={() => router.back()}>
-=======
           <TouchableOpacity style={s.backBox} onPress={() => navigation.goBack()}>
->>>>>>> 5399326 (add new fdh admin account creation screen)
             <Ionicons name="arrow-back" size={18} color={colors.primary} />
           </TouchableOpacity>
           <View style={{ flex: 1 }}>

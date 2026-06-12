@@ -1,35 +1,26 @@
 // app/system-admin/create-account.tsx
-<<<<<<< HEAD
-import { Ionicons } from "@expo/vector-icons";
-import AsyncStorage from "@react-native-async-storage/async-storage";
-import { useRouter } from "expo-router";
-=======
 import Ionicons from "react-native-vector-icons/Ionicons";
 
 import AsyncStorage from "@react-native-async-storage/async-storage";
 
->>>>>>> 5399326 (add new fdh admin account creation screen)
+import { useNavigation } from "@react-navigation/native";
+import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import React, { useMemo, useState } from "react";
 import {
-  ActivityIndicator,
-  Alert,
-  Modal,
-  Platform,
-  ScrollView,
-  StyleSheet,
-  Text,
-  TextInput,
-  TouchableOpacity,
-  View,
+    ActivityIndicator,
+    Alert,
+    Modal,
+    Platform,
+    ScrollView,
+    StyleSheet,
+    Text,
+    TextInput,
+    TouchableOpacity,
+    View,
 } from "react-native";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import { useLang } from "../../context/LangContext";
-<<<<<<< HEAD
-=======
-import { useNavigation } from "@react-navigation/native";
-import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import type { RootStackParamList } from "../../navigation/types";
->>>>>>> 5399326 (add new fdh admin account creation screen)
 
 const NETWORKS = ["Jazz", "Zong", "Telenor", "Ufone", "Warid"];
 const API_BASE = "http://68.178.167.169/fdh";
@@ -93,12 +84,8 @@ const deriveUserName = (email: string) =>
   email.trim().split("@")[0].toLowerCase().replace(/[^a-z0-9._]/g, "");
 
 export default function CreateAccountScreen() {
-<<<<<<< HEAD
-  const router = useRouter();
-=======
   type NavProp = NativeStackNavigationProp<RootStackParamList>;
   const navigation = useNavigation<NavProp>();
->>>>>>> 5399326 (add new fdh admin account creation screen)
   const { colors, theme } = useLang();
   const isDark = theme === "dark";
   const s = styles(colors, isDark);
@@ -214,11 +201,7 @@ export default function CreateAccountScreen() {
       }
 
       Alert.alert("Success", "System Admin account created successfully!", [
-<<<<<<< HEAD
-        { text: "OK", onPress: () => router.back() },
-=======
         { text: "OK", onPress: () => navigation.goBack() },
->>>>>>> 5399326 (add new fdh admin account creation screen)
       ]);
     } catch (e: any) {
       Alert.alert("Error", e?.message ?? "Something went wrong. Please try again.");
@@ -233,11 +216,7 @@ export default function CreateAccountScreen() {
 
         {/* ══ HEADER with back arrow + title + description ══ */}
         <View style={s.header}>
-<<<<<<< HEAD
-          <TouchableOpacity onPress={() => router.back()} style={s.backBox}>
-=======
           <TouchableOpacity onPress={() => navigation.goBack()} style={s.backBox}>
->>>>>>> 5399326 (add new fdh admin account creation screen)
             <Ionicons name="arrow-back" size={18} color={colors.primary} />
           </TouchableOpacity>
           <View style={{ flex: 1 }}>
