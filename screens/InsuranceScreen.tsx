@@ -1,6 +1,8 @@
 // screens/InsuranceScreen.tsx
 // Card-based layout (no horizontal scroll table)
 // Refresh button removed from header
+// Summary cards removed; filter button is icon-only
+// Card tap opens details, double-tap opens chat (matches PanelScreen behavior)
 
 import Ionicons from "react-native-vector-icons/Ionicons";
 import MaterialCommunityIcons from "react-native-vector-icons/MaterialCommunityIcons";
@@ -34,6 +36,7 @@ const BASE_URL          = "http://68.178.167.169/fdh";
 const API_VER           = "v1";
 const PAGE_SIZE_OPTIONS = [10, 25, 50, 100];
 const FILTER_W          = 270;
+const DOUBLE_PRESS_DELAY = 300; // ms window to detect a double-tap on a card
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Types
@@ -220,6 +223,18 @@ const FILTER_FIELDS = [
 ];
 
 // ─────────────────────────────────────────────────────────────────────────────
+// Chat types
+// ─────────────────────────────────────────────────────────────────────────────
+type ChatMessage = {
+  id:      string;
+  author:  string;
+  isMe:    boolean;
+  text:    string;
+  time:    string;
+  isSystem?: boolean;
+};
+
+// ─────────────────────────────────────────────────────────────────────────────
 // Detail modal
 // ─────────────────────────────────────────────────────────────────────────────
 function DetailModal({
@@ -254,7 +269,7 @@ function DetailModal({
         <View style={[dm.sheet, { backgroundColor: colors.modalBg ?? colors.card ?? "#fff" }]}>
           <View style={[dm.handle, { backgroundColor: colors.border }]} />
           <TouchableOpacity style={dm.closeBtn} onPress={onClose}>
-            <Ionicons name="close" size={22} color={colors.text} />
+            <Ionicons name="close" size={22} color="#B91C1C" />
           </TouchableOpacity>
 
           <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: 32 }}>
@@ -312,7 +327,6 @@ function DetailModal({
                 ? <ActivityIndicator color="#fff" />
                 : (
                   <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-                    <Ionicons name="person-remove-outline" size={18} color="#fff" />
                     <Text style={dm.unassignText}>Unassign Case</Text>
                   </View>
                 )
@@ -329,7 +343,7 @@ const dm = StyleSheet.create({
   overlay:      { flex: 1, backgroundColor: "rgba(0,0,0,0.45)", justifyContent: "flex-end" },
   sheet:        { borderTopLeftRadius: 24, borderTopRightRadius: 24, padding: 20, maxHeight: "92%" },
   handle:       { width: 40, height: 4, borderRadius: 2, alignSelf: "center", marginBottom: 14 },
-  closeBtn:     { alignSelf: "flex-end", marginBottom: 6 },
+  closeBtn: {alignSelf: "flex-end", marginBottom: 6, width: 30, height: 30, borderRadius: 15, backgroundColor: "#FCA5A5",alignItems: "center", justifyContent: "center"},
   statusRow:    { flexDirection: "row", alignItems: "center", gap: 8, borderRadius: 10, paddingHorizontal: 14, paddingVertical: 10, marginBottom: 18 },
   statusDot:    { width: 8, height: 8, borderRadius: 4 },
   statusText:   { fontSize: 13, fontWeight: "700" },
@@ -343,25 +357,44 @@ const dm = StyleSheet.create({
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Case Card component
+// Case Card component — tap opens details, double-tap opens chat
 // ─────────────────────────────────────────────────────────────────────────────
 function CaseCard({
   item,
   colors,
   onPress,
+  onDoublePress,
 }: {
-  item:    CaseEntry;
-  colors:  Colors;
-  onPress: () => void;
+  item:          CaseEntry;
+  colors:        Colors;
+  onPress:       () => void;
+  onDoublePress: () => void;
 }) {
   const sc      = statusColor(item.status);
   const bgColor = avatarColor(item.patientName);
   const ini     = initials(item.patientName);
 
+  const lastTapRef = useRef(0);
+  const singleTapTimeout = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const handlePress = () => {
+    const now = Date.now();
+    if (now - lastTapRef.current < DOUBLE_PRESS_DELAY) {
+      if (singleTapTimeout.current) clearTimeout(singleTapTimeout.current);
+      lastTapRef.current = 0;
+      onDoublePress();
+      return;
+    }
+    lastTapRef.current = now;
+    singleTapTimeout.current = setTimeout(() => {
+      onPress();
+    }, DOUBLE_PRESS_DELAY);
+  };
+
   return (
     <TouchableOpacity
       style={[cc.card, { backgroundColor: colors.card ?? colors.surface ?? "#fff", borderColor: colors.border ?? "#E5E7EB" }]}
-      onPress={onPress}
+      onPress={handlePress}
       activeOpacity={0.75}
     >
       {/* Card header row */}
@@ -393,28 +426,10 @@ function CaseCard({
         <MetaCell label="EDITED BY"   value="—" colors={colors} />
       </View>
 
-      {/* Action buttons row */}
-      <View style={cc.actionRow}>
-        <TouchableOpacity
-          style={[cc.actionBtn, cc.actionBtnLeft, { borderColor: colors.primary ?? "#1A56A4" }]}
-          onPress={onPress}
-          activeOpacity={0.8}
-        >
-          <Ionicons name="document-text-outline" size={14} color={colors.primary ?? "#1A56A4"} />
-          <Text style={[cc.actionBtnTxt, { color: colors.primary ?? "#1A56A4" }]}>
-            {item.gopNo !== "—" ? `GOP (${item.gopNo})` : `Case (${item.caseId})`}
-          </Text>
-        </TouchableOpacity>
-        <TouchableOpacity
-          style={[cc.actionBtn, cc.actionBtnRight, { borderColor: "#16A34A" }]}
-          onPress={onPress}
-          activeOpacity={0.8}
-        >
-          <MaterialCommunityIcons name="office-building-outline" size={14} color="#16A34A" />
-          <Text style={[cc.actionBtnTxt, { color: "#16A34A" }]} numberOfLines={1}>
-            {item.corporate !== "—" ? item.corporate : item.company}
-          </Text>
-        </TouchableOpacity>
+      <View style={cc.tapHint}>
+        <Text style={[cc.tapHintText, { color: colors.textMuted ?? "#9CA3AF" }]}>
+          Tap for details · double-tap to chat
+        </Text>
       </View>
     </TouchableOpacity>
   );
@@ -466,25 +481,8 @@ const cc = StyleSheet.create({
   },
   metaLabel:  { fontSize: 9, fontWeight: "700", letterSpacing: 0.5, textTransform: "uppercase", marginBottom: 2 },
   metaValue:  { fontSize: 12, fontWeight: "600" },
-  actionRow: {
-    flexDirection: "row",
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: "rgba(0,0,0,0.06)",
-  },
-  actionBtn: {
-    flex: 1,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    paddingVertical: 11,
-    gap: 6,
-  },
-  actionBtnLeft: {
-    borderRightWidth: StyleSheet.hairlineWidth,
-    borderRightColor: "rgba(0,0,0,0.08)",
-  },
-  actionBtnRight: {},
-  actionBtnTxt: { fontSize: 12, fontWeight: "700" },
+  tapHint:      { paddingHorizontal: 14, paddingVertical: 7 },
+  tapHintText:  { fontSize: 10, fontStyle: "italic" },
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -511,6 +509,13 @@ export default function InsuranceScreen() {
   const [filterValues, setFilterValues]   = useState<Record<string, string>>({});
   const [totalFromApi, setTotalFromApi]   = useState(0);
 
+  // Chat modal state
+  const [chatVisible, setChatVisible]     = useState(false);
+  const [chatCase, setChatCase]           = useState<CaseEntry | null>(null);
+  const [chatTab, setChatTab]             = useState<"Chat" | "Documents" | "Invoice" | "Med. History">("Chat");
+  const [chatInput, setChatInput]         = useState("");
+  const [chatMessages, setChatMessages]   = useState<ChatMessage[]>([]);
+
   const slideAnim = useRef(new Animated.Value(FILTER_W)).current;
 
   const openFilter = () => {
@@ -521,6 +526,38 @@ export default function InsuranceScreen() {
     Animated.timing(slideAnim, { toValue: FILTER_W, useNativeDriver: true, duration: 220 }).start(() =>
       setFilterOpen(false)
     );
+  };
+
+  const openChat = (item: CaseEntry) => {
+    setChatCase(item);
+    setChatTab("Chat");
+    setChatMessages([
+      {
+        id: "sys-1",
+        author: "system",
+        isMe: false,
+        isSystem: true,
+        text: "Invoice payment allocation finalized.",
+        time: fmtDate(new Date().toISOString()),
+      },
+    ]);
+    setChatVisible(true);
+  };
+
+  const sendChatMessage = () => {
+    const trimmed = chatInput.trim();
+    if (!trimmed) return;
+    setChatMessages((prev) => [
+      ...prev,
+      {
+        id: String(Date.now()),
+        author: "You",
+        isMe: true,
+        text: trimmed,
+        time: fmtDate(new Date().toISOString()),
+      },
+    ]);
+    setChatInput("");
   };
 
   // ── Fetch ─────────────────────────────────────────────────────────────────
@@ -712,9 +749,41 @@ export default function InsuranceScreen() {
   const activeFilterCount = Object.values(filterValues).filter(Boolean).length;
   const s = makeStyles(colors);
 
-  const totalAll     = allEntries.length;
-  const totalIssued  = allEntries.filter((e) => e.status.toLowerCase().includes("issued") || e.status.toLowerCase().includes("approved")).length;
-  const totalPending = allEntries.filter((e) => e.status.toLowerCase().includes("pending") || e.status.toLowerCase().includes("requested")).length;
+  // ── Chat bubble renderer ─────────────────────────────────────────────────
+  const renderChatMessage = (msg: ChatMessage) => {
+    if (msg.isSystem) {
+      return (
+        <View key={msg.id} style={s.chatSystemWrap}>
+          <View style={s.chatSystemBubble}>
+            <Text style={s.chatSystemText}>{msg.text}</Text>
+            <Text style={s.chatSystemTime}>{msg.time}</Text>
+          </View>
+        </View>
+      );
+    }
+    if (msg.isMe) {
+      return (
+        <View key={msg.id} style={s.chatRowMe}>
+          <View style={s.chatBubbleMe}>
+            <Text style={s.chatBubbleMeHeader}>
+              You <Text style={s.chatBubbleMeTime}>{msg.time}</Text>
+            </Text>
+            <Text style={s.chatBubbleMeText}>{msg.text}</Text>
+          </View>
+        </View>
+      );
+    }
+    return (
+      <View key={msg.id} style={s.chatRowThem}>
+        <View style={s.chatBubbleThem}>
+          <Text style={s.chatBubbleThemHeader}>
+            {msg.author} <Text style={s.chatBubbleThemTime}>{msg.time}</Text>
+          </Text>
+          <Text style={s.chatBubbleThemText}>{msg.text}</Text>
+        </View>
+      </View>
+    );
+  };
 
   // ── Render ────────────────────────────────────────────────────────────────
   return (
@@ -728,22 +797,6 @@ export default function InsuranceScreen() {
         <View style={{ flex: 1 }}>
           <Text style={s.headerTitle}>Insurance Panel</Text>
           <Text style={s.headerSubtitle} numberOfLines={1}>GOPs & Settlements tracker</Text>
-        </View>
-      </View>
-
-      {/* ── Summary cards */}
-      <View style={s.summaryRow}>
-        <View style={[s.summaryCard, { borderLeftColor: colors.primary ?? "#1A56A4" }]}>
-          <Text style={s.summaryNum}>{totalAll}</Text>
-          <Text style={s.summaryLabel}>Total</Text>
-        </View>
-        <View style={[s.summaryCard, { borderLeftColor: "#16A34A" }]}>
-          <Text style={[s.summaryNum, { color: "#16A34A" }]}>{totalIssued}</Text>
-          <Text style={s.summaryLabel}>Issued</Text>
-        </View>
-        <View style={[s.summaryCard, { borderLeftColor: "#D97706" }]}>
-          <Text style={[s.summaryNum, { color: "#D97706" }]}>{totalPending}</Text>
-          <Text style={s.summaryLabel}>Pending</Text>
         </View>
       </View>
 
@@ -773,13 +826,13 @@ export default function InsuranceScreen() {
           />
           {searchText.length > 0 && (
             <TouchableOpacity onPress={() => setSearchText("")}>
-              <Ionicons name="close-circle" size={14} color={colors.textMuted} />
+              <Ionicons name="close-circle" size={13} color={colors.textMuted} />
             </TouchableOpacity>
           )}
         </View>
+        {/* Filter button — icon only */}
         <TouchableOpacity style={s.filterBtn} onPress={openFilter}>
-          <Ionicons name="options-outline" size={16} color={colors.primary} />
-          <Text style={[s.filterBtnText, { color: colors.primary }]}>Filters</Text>
+          <Ionicons name="options-outline" size={18} color={colors.primary} />
           {activeFilterCount > 0 && (
             <View style={[s.filterBadge, { backgroundColor: colors.primary }]}>
               <Text style={s.filterBadgeText}>{activeFilterCount}</Text>
@@ -832,6 +885,7 @@ export default function InsuranceScreen() {
               item={item}
               colors={colors}
               onPress={() => { setSelectedEntry(item); setDetailVisible(true); }}
+              onDoublePress={() => openChat(item)}
             />
           )}
           ListFooterComponent={
@@ -939,6 +993,75 @@ export default function InsuranceScreen() {
         onUnassign={handleUnassign}
         unassigning={unassigning}
       />
+
+      {/* ── Case Discussion (Chat) Modal — matches PanelScreen ── */}
+      <Modal visible={chatVisible} animationType="slide" onRequestClose={() => setChatVisible(false)}>
+        <SafeAreaView style={s.chatContainer}>
+          {/* Header */}
+          <View style={s.chatHeader}>
+            <Text style={s.chatHeaderTitle} numberOfLines={1}>Case Discussion</Text>
+            <TouchableOpacity style={s.chatHeaderCloseBtn} onPress={() => setChatVisible(false)}>
+              <Ionicons name="close" size={22} color="#e3e3e3" />
+            </TouchableOpacity>
+          </View>
+
+          {/* Tabs */}
+          <View style={s.chatTabRow}>
+            {([
+              { key: "Chat",  },
+              { key: "Documents" },
+              { key: "Invoice"},
+              { key: "Med. History" },
+            ] as const).map((tabItem) => (
+              <TouchableOpacity
+                key={tabItem.key}
+                style={s.chatTabBtn}
+                onPress={() => setChatTab(tabItem.key)}
+              >
+                <Text style={[s.chatTabText, chatTab === tabItem.key && s.chatTabTextActive]} numberOfLines={1}>
+                  {tabItem.key}
+                </Text>
+                {chatTab === tabItem.key && <View style={s.chatTabUnderline} />}
+              </TouchableOpacity>
+            ))}
+          </View>
+
+          {/* Body */}
+          {chatTab === "Chat" ? (
+            <>
+              <ScrollView style={s.chatBody} contentContainerStyle={{ paddingVertical: 12 }}>
+                {chatMessages.map(renderChatMessage)}
+              </ScrollView>
+
+              {/* Input bar */}
+              <View style={s.chatInputBar}>
+                <TextInput
+                  style={s.chatInput}
+                  placeholder="Type your message..."
+                  placeholderTextColor="#9CA3AF"
+                  value={chatInput}
+                  onChangeText={setChatInput}
+                  multiline
+                />
+                <TouchableOpacity style={s.chatIconBtn}>
+                  <Ionicons name="mic-outline" size={18} color="#6B7280" />
+                </TouchableOpacity>
+                <TouchableOpacity style={s.chatIconBtn}>
+                  <Ionicons name="eye-outline" size={18} color="#6B7280" />
+                </TouchableOpacity>
+                <TouchableOpacity style={s.chatSendBtn} onPress={sendChatMessage}>
+                  <Ionicons name="send" size={16} color="#fff" />
+                </TouchableOpacity>
+              </View>
+            </>
+          ) : (
+            <View style={s.chatPlaceholder}>
+              <Ionicons name="folder-open-outline" size={40} color="#CBD5E1" />
+              <Text style={s.chatPlaceholderText}>{chatTab} content goes here</Text>
+            </View>
+          )}
+        </SafeAreaView>
+      </Modal>
     </SafeAreaView>
   );
 }
@@ -960,29 +1083,15 @@ function makeStyles(colors: Colors) {
     },
     iconBtn: {
       width: 36, height: 36, borderRadius: 8,
-      borderWidth: 1, borderColor: colors.border,
+      borderWidth: 0.5, borderColor: colors.border,
       backgroundColor: colors.primaryLight ?? colors.surface,
       alignItems: "center", justifyContent: "center",
     },
     headerTitle:    { fontSize: 16, fontWeight: "700", color: colors.text },
     headerSubtitle: { fontSize: 11, color: colors.textMuted, marginTop: 1 },
 
-    // Summary cards
-    summaryRow: {
-      flexDirection: "row", paddingHorizontal: 16, paddingTop: 14,
-      paddingBottom: 4, gap: 10,
-    },
-    summaryCard: {
-      flex: 1, backgroundColor: colors.card ?? colors.surface,
-      borderRadius: 12, padding: 14, borderLeftWidth: 4,
-      elevation: 2, shadowColor: "#000", shadowOffset: { width: 0, height: 1 },
-      shadowOpacity: 0.08, shadowRadius: 4,
-    },
-    summaryNum:   { fontSize: 22, fontWeight: "800", color: colors.text },
-    summaryLabel: { fontSize: 11, color: colors.textMuted, marginTop: 2 },
-
     // Tabs
-    tabRow: { flexDirection: "row", paddingHorizontal: 16, paddingVertical: 10, gap: 8 },
+    tabRow: { flexDirection: "row", paddingHorizontal: 16, paddingTop: 14, paddingBottom: 10, gap: 8 },
     tab: {
       paddingHorizontal: 22, paddingVertical: 8, borderRadius: 8,
       backgroundColor: colors.surface ?? "#f0f0f0",
@@ -995,24 +1104,27 @@ function makeStyles(colors: Colors) {
     // Search + filter
     searchRow: {
       flexDirection: "row", alignItems: "center",
-      paddingHorizontal: 16, paddingVertical: 8, gap: 8,
+      paddingHorizontal: 16, paddingVertical: 4, gap: 8,
       borderBottomWidth: 1, borderBottomColor: colors.border,
     },
     searchBox: {
       flex: 1, flexDirection: "row", alignItems: "center", gap: 6,
       backgroundColor: colors.searchBg ?? colors.surface,
-      borderRadius: 8, paddingHorizontal: 10, paddingVertical: 8,
-      borderWidth: 1, borderColor: colors.border,
+      borderRadius: 8, paddingHorizontal: 10, paddingVertical: 4,
+      borderWidth: 0.2, borderColor: colors.border,
     },
-    searchInput:     { flex: 1, fontSize: 13, color: colors.inputText ?? colors.text },
+    searchInput:     { flex: 1, fontSize: 13, color: colors.inputText ?? colors.text ,paddingVertical: 0 },
+
+    // Filter button — icon only, fixed square footprint
     filterBtn: {
-      flexDirection: "row", alignItems: "center", gap: 5,
-      paddingHorizontal: 12, paddingVertical: 8, borderRadius: 8,
+      width: 34, height: 34, borderRadius: 8,
+      alignItems: "center", justifyContent: "center",
       borderWidth: 1, borderColor: primary,
       backgroundColor: colors.primaryLight ?? colors.surface,
+      position: "relative",
     },
-    filterBtnText:   { fontSize: 13, fontWeight: "600" },
     filterBadge: {
+      position: "absolute", top: -6, right: -6,
       width: 16, height: 16, borderRadius: 8,
       alignItems: "center", justifyContent: "center",
     },
@@ -1085,5 +1197,85 @@ function makeStyles(colors: Colors) {
     },
     filterApply:     { borderRadius: 10, paddingVertical: 13, alignItems: "center", marginTop: 12 },
     filterApplyText: { color: "#fff", fontWeight: "700", fontSize: 14 },
+
+    // ── Case Discussion (Chat) Modal — matches PanelScreen style ──────────
+    chatContainer: { flex: 1, backgroundColor: "#F3F4F6" },
+    chatHeader: {
+      flexDirection: "row", alignItems: "center", justifyContent: "space-between",
+      backgroundColor: "#1D4ED8",
+      paddingHorizontal: 16, paddingVertical: 14,
+      elevation: 4,
+    },
+    chatHeaderTitle: { color: "#fff", fontSize: 17, fontWeight: "700", flex: 1 },
+    chatHeaderCloseBtn: {
+      width: 32, height: 32, borderRadius: 16,
+      alignItems: "center", justifyContent: "center",
+      backgroundColor: "rgba(255,255,255,0.15)",
+    },
+    chatTabRow: {
+      flexDirection: "row", backgroundColor: "#fff",
+      borderBottomWidth: 1, borderBottomColor: "#E5E7EB",
+    },
+    chatTabBtn: {
+      flex: 1, flexDirection: "row", alignItems: "center", justifyContent: "center",
+      gap: 5, paddingVertical: 12, position: "relative",
+    },
+    chatTabText: { fontSize: 11, color: "#6B7280", fontWeight: "600" },
+    chatTabTextActive: { color: "#1D4ED8" },
+    chatTabUnderline: {
+      position: "absolute", bottom: 0, left: 10, right: 10, height: 2.5,
+      backgroundColor: "#1D4ED8", borderRadius: 2,
+    },
+    chatBody: { flex: 1, paddingHorizontal: 12 },
+
+    chatSystemWrap: { alignItems: "center", marginBottom: 14 },
+    chatSystemBubble: {
+      backgroundColor: "#DBEAFE", borderRadius: 10,
+      paddingHorizontal: 14, paddingVertical: 8, maxWidth: "85%",
+    },
+    chatSystemText: { color: "#1E3A8A", fontSize: 13, textAlign: "center" },
+    chatSystemTime: { color: "#3B82F6", fontSize: 10, textAlign: "center", marginTop: 3 },
+
+    chatRowMe:   { alignItems: "flex-end", marginBottom: 10 },
+    chatBubbleMe: {
+      backgroundColor: "#1D4ED8", borderRadius: 14, borderBottomRightRadius: 4,
+      paddingHorizontal: 13, paddingVertical: 9, maxWidth: "78%",
+    },
+    chatBubbleMeHeader: { color: "#BFDBFE", fontSize: 10, fontWeight: "700", marginBottom: 2 },
+    chatBubbleMeTime: { color: "#BFDBFE", fontSize: 10, fontWeight: "400" },
+    chatBubbleMeText: { color: "#fff", fontSize: 14 },
+
+    chatRowThem: { alignItems: "flex-start", marginBottom: 10 },
+    chatBubbleThem: {
+      backgroundColor: "#fff", borderRadius: 14, borderBottomLeftRadius: 4,
+      paddingHorizontal: 13, paddingVertical: 9, maxWidth: "78%",
+      borderWidth: 1, borderColor: "#E5E7EB",
+    },
+    chatBubbleThemHeader: { color: "#374151", fontSize: 10, fontWeight: "700", marginBottom: 2 },
+    chatBubbleThemTime: { color: "#9CA3AF", fontSize: 10, fontWeight: "400" },
+    chatBubbleThemText: { color: "#111827", fontSize: 14 },
+
+    chatInputBar: {
+      flexDirection: "row", alignItems: "flex-end", gap: 6,
+      backgroundColor: "#fff", paddingHorizontal: 10, paddingVertical: 8,
+      borderTopWidth: 1, borderTopColor: "#E5E7EB",
+    },
+    chatInput: {
+      flex: 1, backgroundColor: "#F3F4F6", borderRadius: 20,
+      paddingHorizontal: 14, paddingVertical: 9, fontSize: 13,
+      maxHeight: 100, color: "#111827",
+    },
+    chatIconBtn: {
+      width: 34, height: 34, borderRadius: 17,
+      alignItems: "center", justifyContent: "center",
+      backgroundColor: "#F3F4F6",
+    },
+    chatSendBtn: {
+      width: 34, height: 34, borderRadius: 17,
+      alignItems: "center", justifyContent: "center",
+      backgroundColor: "#1D4ED8",
+    },
+    chatPlaceholder: { flex: 1, alignItems: "center", justifyContent: "center", gap: 10 },
+    chatPlaceholderText: { color: "#9CA3AF", fontSize: 13 },
   });
 }

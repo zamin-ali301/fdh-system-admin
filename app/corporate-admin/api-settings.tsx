@@ -1,4 +1,4 @@
-// app/corporate/ApiSettingsScreen.tsx
+// app/corporate-admin/ApiSettingsScreen.tsx
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useNavigation } from "@react-navigation/native";
 import React, { useCallback, useEffect, useState } from "react";
@@ -6,6 +6,7 @@ import {
   ActivityIndicator,
   Alert,
   KeyboardAvoidingView,
+  Modal,
   Platform,
   RefreshControl,
   SafeAreaView,
@@ -21,21 +22,68 @@ import { useLang } from "../../context/LangContext";
 
 const API_BASE = "http://68.178.167.169/fdh";
 
-interface ApiSettingItem {
-  id:          string;
-  name:        string;
-  url:         string;
-  description: string;
-  isActive:    boolean;
+interface ApiSettings {
+  baseUrl:                  string;
+  dashboardPath:            string;
+  dependentsPath:           string;
+  policyPath:               string;
+  tokenUrl:                 string;
+  startSettlementPath:      string;
+  requestGopPath:           string;
+  requestEnhancementPath:   string;
+  authType:                 number; // 0=None,1=ApiKey,2=Basic,3=OAuth,4=Bearer
+  apiKeyName:               string;
+  apiKeyValue:              string;
+  basicUsername:            string;
+  basicPassword:            string;
+  oAuthClientId:            string;
+  oAuthClientSecret:        string;
+  oAuthScope:               string;
 }
 
-// ─── Header ───────────────────────────────────────────────────────────────────
-function ScreenHeader({ title, subtitle, onBack, colors }: {
-  title: string; subtitle: string; onBack: () => void; colors: any;
+const AUTH_TYPE_LABELS: Record<number, string> = {
+  0: "None",
+  1: "API Key",
+  2: "Basic",
+  3: "OAuth",
+  4: "Bearer",
+};
+
+const EMPTY_SETTINGS: ApiSettings = {
+  baseUrl: "", dashboardPath: "", dependentsPath: "",
+  policyPath: "", tokenUrl: "", startSettlementPath: "",
+  requestGopPath: "", requestEnhancementPath: "",
+  authType: 0, apiKeyName: "", apiKeyValue: "",
+  basicUsername: "", basicPassword: "",
+  oAuthClientId: "", oAuthClientSecret: "", oAuthScope: "",
+};
+
+const DISPLAY_FIELDS = [
+  { key: "baseUrl",                label: "BASE URL" },
+  { key: "dashboardPath",          label: "DASHBOARD PATH" },
+  { key: "dependentsPath",         label: "DEPENDENTS PATH" },
+  { key: "startSettlementPath",    label: "SETTLEMENT PATH" },
+  { key: "requestGopPath",         label: "GOP PATH" },
+  { key: "requestEnhancementPath", label: "ENHANCEMENT PATH" },
+  { key: "authType",               label: "AUTH TYPE" },
+];
+
+// ─── Header (Kept Same Structure, Button Removed) ───────────────────────────
+function ScreenHeader({
+  title, subtitle, onBack, colors,
+}: {
+  title: string; subtitle: string;
+  onBack: () => void; colors: any;
 }) {
   return (
-    <View style={[hdr.wrapper, { backgroundColor: colors.background, borderBottomColor: colors.border }]}>
-      <TouchableOpacity onPress={onBack} style={[hdr.backBtn, { borderColor: colors.border, backgroundColor: colors.surface }]}>
+    <View style={[hdr.wrapper, {
+      backgroundColor: colors.background,
+      borderBottomColor: colors.border,
+    }]}>
+      <TouchableOpacity
+        onPress={onBack}
+        style={[hdr.backBtn, { borderColor: colors.border, backgroundColor: colors.surface }]}
+      >
         <Ionicons name="arrow-back" size={20} color={colors.primary} />
       </TouchableOpacity>
       <View style={hdr.textBox}>
@@ -46,161 +94,257 @@ function ScreenHeader({ title, subtitle, onBack, colors }: {
   );
 }
 const hdr = StyleSheet.create({
-  wrapper:  { flexDirection: "row", alignItems: "center", paddingHorizontal: 16, paddingVertical: 14, borderBottomWidth: StyleSheet.hairlineWidth, paddingTop: Platform.OS === "android" ? 44 : 14 },
-  backBtn:  { width: 38, height: 38, borderRadius: 10, borderWidth: 1, alignItems: "center", justifyContent: "center", marginRight: 12 },
+  wrapper:  {
+    flexDirection: "row", alignItems: "center",
+    paddingHorizontal: 16, paddingVertical: 14,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    paddingTop: Platform.OS === "android" ? 44 : 14,
+    gap: 10,
+  },
+  backBtn:  {
+    width: 38, height: 38, borderRadius: 10, borderWidth: 1,
+    alignItems: "center", justifyContent: "center",
+  },
   textBox:  { flex: 1 },
   title:    { fontSize: 18, fontWeight: "800" },
   subtitle: { fontSize: 12, marginTop: 1 },
 });
 
-// ─── API Setting Card ─────────────────────────────────────────────────────────
-function ApiCard({ item, colors, onEdit }: { item: ApiSettingItem; colors: any; onEdit: () => void }) {
+// ─── Form Field ───────────────────────────────────────────────────────────────
+function FormField({
+  label, value, onChange, placeholder, colors, secureTextEntry,
+}: {
+  label: string; value: string;
+  onChange: (v: string) => void;
+  placeholder?: string; colors: any; secureTextEntry?: boolean;
+}) {
   return (
-    <View style={[card.wrapper, { backgroundColor: colors.card, borderColor: colors.border }]}>
-      <View style={card.row}>
-        <View style={[card.iconBox, { backgroundColor: colors.primary + "18" }]}>
-          <Ionicons name="code-slash-outline" size={20} color={colors.primary} />
-        </View>
-        <View style={card.info}>
-          <Text style={[card.name, { color: colors.text }]}>{item.name ?? "—"}</Text>
-          {item.description ? (
-            <Text style={[card.desc, { color: colors.textMuted }]} numberOfLines={1}>{item.description}</Text>
-          ) : null}
-        </View>
-        <View style={[card.badge, { backgroundColor: item.isActive ? "#10B98120" : "#EF444420" }]}>
-          <Text style={[card.badgeTxt, { color: item.isActive ? "#10B981" : "#EF4444" }]}>
-            {item.isActive ? "Active" : "Inactive"}
-          </Text>
-        </View>
-      </View>
-      <View style={[card.urlBox, { backgroundColor: colors.background, borderColor: colors.border }]}>
-        <Ionicons name="link-outline" size={14} color={colors.textMuted} />
-        <Text style={[card.url, { color: colors.textMuted }]} numberOfLines={1}>{item.url ?? "—"}</Text>
-      </View>
-      <TouchableOpacity
-        style={[card.editBtn, { borderColor: colors.primary + "50", backgroundColor: colors.primary + "10" }]}
-        onPress={onEdit}
-      >
-        <Ionicons name="pencil-outline" size={14} color={colors.primary} />
-        <Text style={[card.editTxt, { color: colors.primary }]}>Edit URL</Text>
-      </TouchableOpacity>
+    <View style={fm.field}>
+      <Text style={[fm.label, { color: colors.textMuted }]}>{label}</Text>
+      <TextInput
+        style={[fm.input, {
+          backgroundColor: colors.inputBg ?? colors.surface,
+          borderColor: colors.border,
+          color: colors.inputText ?? colors.text,
+        }]}
+        value={value}
+        onChangeText={onChange}
+        placeholder={placeholder ?? ""}
+        placeholderTextColor={colors.placeholder ?? colors.textMuted}
+        autoCapitalize="none"
+        secureTextEntry={secureTextEntry}
+      />
     </View>
   );
 }
-const card = StyleSheet.create({
-  wrapper:  { borderRadius: 14, borderWidth: 1, marginBottom: 12, padding: 14, gap: 10 },
-  row:      { flexDirection: "row", alignItems: "center", gap: 12 },
-  iconBox:  { width: 40, height: 40, borderRadius: 10, alignItems: "center", justifyContent: "center" },
-  info:     { flex: 1 },
-  name:     { fontSize: 14, fontWeight: "700" },
-  desc:     { fontSize: 12, marginTop: 2 },
-  badge:    { borderRadius: 20, paddingHorizontal: 10, paddingVertical: 4 },
-  badgeTxt: { fontSize: 11, fontWeight: "700" },
-  urlBox:   { flexDirection: "row", alignItems: "center", gap: 6, borderRadius: 8, borderWidth: 1, paddingHorizontal: 10, paddingVertical: 8 },
-  url:      { fontSize: 12, flex: 1 },
-  editBtn:  { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6, borderRadius: 8, borderWidth: 1, paddingVertical: 8 },
-  editTxt:  { fontSize: 13, fontWeight: "700" },
+const fm = StyleSheet.create({
+  field: { marginBottom: 14 },
+  label: { fontSize: 11, fontWeight: "700", letterSpacing: 0.4, marginBottom: 5 },
+  input: {
+    borderRadius: 10, borderWidth: 1,
+    paddingHorizontal: 12, paddingVertical: 11, fontSize: 13,
+  },
 });
 
-// ─── Edit Modal ───────────────────────────────────────────────────────────────
-function EditModal({ visible, item, colors, onClose, onSave }: {
-  visible: boolean; item: ApiSettingItem | null; colors: any;
-  onClose: () => void; onSave: (url: string) => void;
+// ─── Upsert Modal ─────────────────────────────────────────────────────────────
+function UpsertModal({
+  visible, initial, colors, saving, onClose, onSave,
+}: {
+  visible: boolean; initial: ApiSettings | null;
+  colors: any; saving: boolean;
+  onClose: () => void;
+  onSave: (data: ApiSettings) => void;
 }) {
-  const [url, setUrl] = useState("");
+  const [form, setForm] = useState<ApiSettings>(EMPTY_SETTINGS);
 
   useEffect(() => {
-    if (item) setUrl(item.url ?? "");
-  }, [item]);
+    setForm(initial ?? EMPTY_SETTINGS);
+  }, [initial, visible]);
 
-  if (!item) return null;
+  const set = (key: keyof ApiSettings) => (val: string) =>
+    setForm((f) => ({ ...f, [key]: val }));
+
+  const AUTH_TYPES = [
+    { val: 0, label: "None" }, { val: 1, label: "API Key" },
+    { val: 2, label: "Basic" }, { val: 3, label: "OAuth" }, { val: 4, label: "Bearer" },
+  ];
 
   return (
-    <View style={{ display: visible ? "flex" : "none" }}>
-      <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined}>
-        <View style={[em.backdrop, { display: visible ? "flex" : "none" }]}>
-          <View style={[em.sheet, { backgroundColor: colors.card }]}>
-            <View style={[em.handle, { backgroundColor: colors.border }]} />
-            <Text style={[em.title, { color: colors.text }]}>Edit API URL</Text>
-            <Text style={[em.name, { color: colors.textMuted }]}>{item.name}</Text>
-            <Text style={[em.label, { color: colors.textMuted }]}>API URL</Text>
-            <TextInput
-              style={[em.input, { backgroundColor: colors.inputBg, borderColor: colors.border, color: colors.inputText }]}
-              value={url}
-              onChangeText={setUrl}
-              placeholder="https://example.com/api"
-              placeholderTextColor={colors.placeholder}
-              autoCapitalize="none"
-              keyboardType="url"
-            />
-            <View style={em.btnRow}>
-              <TouchableOpacity style={[em.cancelBtn, { borderColor: colors.border }]} onPress={onClose}>
-                <Text style={[em.cancelTxt, { color: colors.text }]}>Cancel</Text>
+    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
+      <View style={md.backdrop}>
+        <KeyboardAvoidingView
+          behavior={Platform.OS === "ios" ? "padding" : undefined}
+          style={md.kav}
+        >
+          <View style={[md.sheet, { backgroundColor: colors.card ?? colors.surface }]}>
+            <View style={[md.handle, { backgroundColor: colors.border }]} />
+            <Text style={[md.title, { color: colors.text }]}>
+              {initial ? "Edit API Settings" : "Add New API"}
+            </Text>
+
+            <ScrollView showsVerticalScrollIndicator={false} style={{ maxHeight: 440 }}>
+              <FormField label="BASE URL" value={form.baseUrl}
+                onChange={set("baseUrl")} placeholder="https://api.example.com/" colors={colors} />
+              <FormField label="DASHBOARD PATH" value={form.dashboardPath}
+                onChange={set("dashboardPath")} placeholder="GetDashboard" colors={colors} />
+              <FormField label="DEPENDENTS PATH" value={form.dependentsPath}
+                onChange={set("dependentsPath")} placeholder="GetDependents" colors={colors} />
+              <FormField label="POLICY PATH" value={form.policyPath}
+                onChange={set("policyPath")} placeholder="GetPolicy" colors={colors} />
+              <FormField label="TOKEN URL" value={form.tokenUrl}
+                onChange={set("tokenUrl")} placeholder="https://auth.example.com/token" colors={colors} />
+              <FormField label="SETTLEMENT PATH" value={form.startSettlementPath}
+                onChange={set("startSettlementPath")} placeholder="ReviewIntimation" colors={colors} />
+              <FormField label="GOP PATH" value={form.requestGopPath}
+                onChange={set("requestGopPath")} placeholder="RequestGop" colors={colors} />
+              <FormField label="ENHANCEMENT PATH" value={form.requestEnhancementPath}
+                onChange={set("requestEnhancementPath")} placeholder="ReviewIntimation" colors={colors} />
+
+              <Text style={[fm.label, { color: colors.textMuted, marginBottom: 8 }]}>AUTH TYPE</Text>
+              <View style={md.authRow}>
+                {AUTH_TYPES.map((a) => (
+                  <TouchableOpacity
+                    key={a.val}
+                    style={[md.authChip, {
+                      backgroundColor:
+                        form.authType === a.val ? colors.primary : colors.surface,
+                      borderColor:
+                        form.authType === a.val ? colors.primary : colors.border,
+                    }]}
+                    onPress={() => setForm((f) => ({ ...f, authType: a.val }))}
+                  >
+                    <Text style={[md.authChipTxt, {
+                      color: form.authType === a.val ? "#fff" : colors.text,
+                    }]}>{a.label}</Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
+
+              {form.authType === 1 && (
+                <>
+                  <FormField label="API KEY NAME" value={form.apiKeyName}
+                    onChange={set("apiKeyName")} colors={colors} />
+                  <FormField label="API KEY VALUE" value={form.apiKeyValue}
+                    onChange={set("apiKeyValue")} colors={colors} secureTextEntry />
+                </>
+              )}
+              {form.authType === 2 && (
+                <>
+                  <FormField label="USERNAME" value={form.basicUsername}
+                    onChange={set("basicUsername")} colors={colors} />
+                  <FormField label="PASSWORD" value={form.basicPassword}
+                    onChange={set("basicPassword")} colors={colors} secureTextEntry />
+                </>
+              )}
+              {form.authType === 3 && (
+                <>
+                  <FormField label="CLIENT ID" value={form.oAuthClientId}
+                    onChange={set("oAuthClientId")} colors={colors} />
+                  <FormField label="CLIENT SECRET" value={form.oAuthClientSecret}
+                    onChange={set("oAuthClientSecret")} colors={colors} secureTextEntry />
+                  <FormField label="SCOPE" value={form.oAuthScope}
+                    onChange={set("oAuthScope")} colors={colors} />
+                </>
+              )}
+            </ScrollView>
+
+            <View style={md.btnRow}>
+              <TouchableOpacity
+                style={[md.cancelBtn, { borderColor: colors.border }]}
+                onPress={onClose}
+              >
+                <Text style={[md.cancelTxt, { color: colors.text }]}>Cancel</Text>
               </TouchableOpacity>
-              <TouchableOpacity style={[em.saveBtn, { backgroundColor: colors.primary }]} onPress={() => onSave(url)}>
-                <Text style={em.saveTxt}>Save</Text>
+              <TouchableOpacity
+                style={[md.saveBtn, { backgroundColor: colors.primary, opacity: saving ? 0.7 : 1 }]}
+                onPress={() => onSave(form)}
+                disabled={saving}
+              >
+                {saving
+                  ? <ActivityIndicator color="#fff" size="small" />
+                  : <Text style={md.saveTxt}>Save</Text>}
               </TouchableOpacity>
             </View>
           </View>
-        </View>
-      </KeyboardAvoidingView>
-    </View>
+        </KeyboardAvoidingView>
+      </View>
+    </Modal>
   );
 }
-const em = StyleSheet.create({
-  backdrop:  { position: "absolute", bottom: 0, left: 0, right: 0, top: 0, backgroundColor: "rgba(0,0,0,0.5)", justifyContent: "flex-end" },
-  sheet:     { borderTopLeftRadius: 24, borderTopRightRadius: 24, padding: 24, paddingBottom: 36 },
-  handle:    { width: 40, height: 4, borderRadius: 2, alignSelf: "center", marginBottom: 16 },
-  title:     { fontSize: 18, fontWeight: "800", marginBottom: 4 },
-  name:      { fontSize: 13, marginBottom: 16 },
-  label:     { fontSize: 11, fontWeight: "700", textTransform: "uppercase", letterSpacing: 0.5, marginBottom: 6 },
-  input:     { borderRadius: 12, borderWidth: 1, paddingHorizontal: 14, paddingVertical: 13, fontSize: 14, marginBottom: 20 },
-  btnRow:    { flexDirection: "row", gap: 12 },
-  cancelBtn: { flex: 1, borderRadius: 12, borderWidth: 1, paddingVertical: 14, alignItems: "center" },
-  cancelTxt: { fontWeight: "700" },
-  saveBtn:   { flex: 1, borderRadius: 12, paddingVertical: 14, alignItems: "center" },
-  saveTxt:   { color: "#fff", fontWeight: "700", fontSize: 15 },
+const md = StyleSheet.create({
+  backdrop:    { flex: 1, backgroundColor: "rgba(0,0,0,0.5)", justifyContent: "flex-end" },
+  kav:         { justifyContent: "flex-end" },
+  sheet:       { borderTopLeftRadius: 24, borderTopRightRadius: 24, padding: 24, paddingBottom: 36 },
+  handle:      { width: 40, height: 4, borderRadius: 2, alignSelf: "center", marginBottom: 16 },
+  title:       { fontSize: 18, fontWeight: "800", marginBottom: 16 },
+  authRow:     { flexDirection: "row", flexWrap: "wrap", gap: 8, marginBottom: 16 },
+  authChip:    { borderRadius: 20, borderWidth: 1, paddingHorizontal: 12, paddingVertical: 6 },
+  authChipTxt: { fontSize: 12, fontWeight: "700" },
+  btnRow:      { flexDirection: "row", gap: 12, marginTop: 8 },
+  cancelBtn:   { flex: 1, borderRadius: 12, borderWidth: 1, paddingVertical: 14, alignItems: "center" },
+  cancelTxt:   { fontWeight: "700" },
+  saveBtn:     { flex: 1, borderRadius: 12, paddingVertical: 14, alignItems: "center" },
+  saveTxt:     { color: "#fff", fontWeight: "700", fontSize: 15 },
 });
 
 // ─── Main Screen ──────────────────────────────────────────────────────────────
 export default function ApiSettingsScreen() {
   const navigation = useNavigation<any>();
   const { colors } = useLang();
-  const [list, setList]             = useState<ApiSettingItem[]>([]);
+
+  const [settings, setSettings]     = useState<ApiSettings | null>(null);
   const [loading, setLoading]       = useState(true);
   const [saving, setSaving]         = useState(false);
   const [refreshing, setRefreshing] = useState(false);
-  const [editItem, setEditItem]     = useState<ApiSettingItem | null>(null);
+  const [modalVisible, setModal]    = useState(false);
   const [error, setError]           = useState("");
   const [orgFhirId, setOrgFhirId]   = useState<string | null>(null);
+
+  const getOrgFhirId = async (): Promise<string | null> => {
+    if (orgFhirId) return orgFhirId;
+    const keys = ["fdh_org_fhir_id", "organizationFhirId", "orgFhirId", "corporate_fhir_id"];
+    for (const k of keys) {
+      const v = await AsyncStorage.getItem(k);
+      if (v) { setOrgFhirId(v); return v; }
+    }
+    const profile = await AsyncStorage.getItem("fdh_user_profile");
+    if (profile) {
+      try {
+        const parsed = JSON.parse(profile);
+        const id = parsed?.organizationFhirId ?? parsed?.fhirOrganizationId ?? parsed?.orgFhirId ?? null;
+        if (id) { setOrgFhirId(String(id)); return String(id); }
+      } catch { /* ignore */ }
+    }
+    return null;
+  };
 
   const fetchData = useCallback(async (isRefresh = false) => {
     try {
       isRefresh ? setRefreshing(true) : setLoading(true);
       setError("");
-      const token = await AsyncStorage.getItem("fdh_access_token");
 
-      let fhirId = orgFhirId;
+      const token  = await AsyncStorage.getItem("fdh_access_token");
+      const fhirId = await getOrgFhirId();
+
       if (!fhirId) {
-        const empRes  = await fetch(`${API_BASE}/api/v1/Corporate/me/employee-details`, {
-          headers: { Authorization: `Bearer ${token}`, Accept: "application/json" },
-        });
-        const empJson = await empRes.json();
-        fhirId = empJson?.data?.fhirOrganizationId ?? empJson?.data?.organizationFhirId ?? null;
-        if (fhirId) setOrgFhirId(fhirId);
+        setSettings(null);
+        return;
       }
 
-      if (!fhirId) { setError("Could not determine organization ID."); return; }
-
-      const res  = await fetch(`${API_BASE}/api/v1/Corporate/${fhirId}/api-settings`, {
-        headers: { Authorization: `Bearer ${token}`, Accept: "application/json" },
-      });
+      const res  = await fetch(
+        `${API_BASE}/api/v1/Corporate/${fhirId}/api-settings`,
+        { headers: { Authorization: `Bearer ${token}`, Accept: "application/json" } },
+      );
       const json = await res.json();
+
       if (res.ok) {
-        const data = Array.isArray(json?.data) ? json.data : json?.data ? [json.data] : [];
-        setList(data);
+        setSettings(json?.data ?? json ?? null);
       } else {
-        setError(json?.message ?? "Failed to load API settings.");
+        if (res.status === 404) { 
+          setSettings(null); 
+        } else { 
+          setError(json?.message ?? "Failed to load API settings."); 
+        }
       }
     } catch (e: any) {
       setError(e?.message ?? "Network error.");
@@ -212,28 +356,35 @@ export default function ApiSettingsScreen() {
 
   useEffect(() => { fetchData(); }, []);
 
-  const handleSave = async (url: string) => {
-    if (!editItem || !orgFhirId) return;
-    if (!url.trim()) { Alert.alert("Error", "URL cannot be empty."); return; }
+  const handleSave = async (form: ApiSettings) => {
+    const fhirId = await getOrgFhirId();
+    if (!fhirId) { Alert.alert("Error", "Organization ID missing."); return; }
+    if (!form.baseUrl.trim()) { Alert.alert("Validation", "Base URL is required."); return; }
+
     try {
       setSaving(true);
       const token = await AsyncStorage.getItem("fdh_access_token");
-      const res   = await fetch(`${API_BASE}/api/v1/Corporate/${orgFhirId}/api-settings`, {
-        method:  "POST",
-        headers: {
-          Authorization:  `Bearer ${token}`,
-          "Content-Type": "application/json",
-          Accept:         "application/json",
+
+      const res  = await fetch(
+        `${API_BASE}/api/v1/Corporate/${fhirId}/api-settings`,
+        {
+          method:  "POST",
+          headers: {
+            Authorization:  `Bearer ${token}`,
+            "Content-Type": "application/json",
+            Accept:         "application/json",
+          },
+          body: JSON.stringify(form),
         },
-        body: JSON.stringify({ id: editItem.id, url: url.trim() }),
-      });
+      );
       const json = await res.json();
+
       if (res.ok) {
-        Alert.alert("Success", json?.message ?? "API URL updated successfully.");
-        setEditItem(null);
+        Alert.alert("Success", json?.message ?? "API settings saved successfully.");
+        setModal(false);
         fetchData();
       } else {
-        Alert.alert("Failed", json?.message ?? "Could not update API URL.");
+        Alert.alert("Failed", json?.message ?? "Could not save settings.");
       }
     } catch (e: any) {
       Alert.alert("Error", e?.message ?? "Network error.");
@@ -242,13 +393,24 @@ export default function ApiSettingsScreen() {
     }
   };
 
-  const s = styles(colors);
+  const handleDelete = () => {
+    Alert.alert(
+      "Remove Settings",
+      "Are you sure you want to clear these API settings?",
+      [
+        { text: "Cancel", style: "cancel" },
+        { text: "Remove", style: "destructive", onPress: () => handleSave(EMPTY_SETTINGS) },
+      ],
+    );
+  };
+
+  const s = makeStyles(colors);
 
   return (
     <SafeAreaView style={[s.safe, { backgroundColor: colors.background }]}>
       <ScreenHeader
-        title="API Settings"
-        subtitle="Manage your corporate API endpoints"
+        title="API Configuration"
+        subtitle="Manage corporate API endpoints"
         onBack={() => navigation.goBack()}
         colors={colors}
       />
@@ -256,116 +418,138 @@ export default function ApiSettingsScreen() {
       {loading ? (
         <ActivityIndicator color={colors.primary} size="large" style={s.loader} />
       ) : error ? (
-        <View style={s.errorBox}>
+        <View style={s.centered}>
           <Ionicons name="alert-circle-outline" size={40} color="#EF4444" />
-          <Text style={[s.errorText, { color: colors.text }]}>{error}</Text>
-          <TouchableOpacity style={[s.retryBtn, { backgroundColor: colors.primary }]} onPress={() => fetchData()}>
+          <Text style={[s.msg, { color: colors.text }]}>{error}</Text>
+          <TouchableOpacity
+            style={[s.retryBtn, { backgroundColor: colors.primary }]}
+            onPress={() => fetchData()}
+          >
             <Text style={s.retryTxt}>Retry</Text>
           </TouchableOpacity>
         </View>
-      ) : list.length === 0 ? (
-        <View style={s.emptyBox}>
-          <Ionicons name="code-slash-outline" size={48} color={colors.textMuted} />
-          <Text style={[s.emptyText, { color: colors.textMuted }]}>No API settings configured.</Text>
-        </View>
       ) : (
         <ScrollView
-          contentContainerStyle={s.scroll}
-          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => fetchData(true)} colors={[colors.primary]} />}
-        >
-          {/* Info Banner */}
-          <View style={[s.banner, { backgroundColor: colors.primary + "12", borderColor: colors.primary + "30" }]}>
-            <Ionicons name="information-circle-outline" size={18} color={colors.primary} />
-            <Text style={[s.bannerTxt, { color: colors.primary }]}>
-              These are the API endpoints used by your corporate integration. Tap "Edit URL" to update any endpoint.
-            </Text>
-          </View>
-
-          {list.map((item) => (
-            <ApiCard
-              key={item.id}
-              item={item}
-              colors={colors}
-              onEdit={() => setEditItem(item)}
+          contentContainerStyle={s.scrollContent}
+          refreshControl={
+            <RefreshControl
+              refreshing={refreshing}
+              onRefresh={() => fetchData(true)}
+              colors={[colors.primary]}
             />
-          ))}
+          }
+        >
+          {!settings ? (
+            <View style={s.emptyCard}>
+              <Ionicons name="code-slash-outline" size={48} color={colors.textMuted} />
+              <Text style={[s.emptyTxt, { color: colors.textMuted }]}>
+                No API settings configured yet.
+              </Text>
+              
+              {/* Native empty state positioning */}
+              <TouchableOpacity
+                style={[s.inlineAddBtn, { backgroundColor: colors.primary }]}
+                onPress={() => setModal(true)}
+              >
+                <Ionicons name="add" size={18} color="#fff" />
+                <Text style={s.inlineAddTxt}>Add New API</Text>
+              </TouchableOpacity>
+            </View>
+          ) : (
+            <View style={[s.configCard, { backgroundColor: colors.card ?? colors.surface, borderColor: colors.border }]}>
+              <View style={s.cardHeader}>
+                <Text style={[s.cardTitle, { color: colors.text }]}>Active Endpoints</Text>
+                <View style={s.actionRow}>
+                  <TouchableOpacity
+                    style={[s.iconBtn, { backgroundColor: colors.primary + "1A" }]}
+                    onPress={() => setModal(true)}
+                  >
+                    <Ionicons name="pencil" size={16} color={colors.primary} />
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    style={[s.iconBtn, { backgroundColor: "#FEE2E2" }]}
+                    onPress={handleDelete}
+                  >
+                    <Ionicons name="trash" size={16} color="#DC2626" />
+                  </TouchableOpacity>
+                </View>
+              </View>
+
+              <View style={s.gridContainer}>
+                {DISPLAY_FIELDS.map((field) => {
+                  const raw = (settings as any)[field.key];
+                  const val = field.key === "authType"
+                    ? (AUTH_TYPE_LABELS[raw as number] ?? "None")
+                    : (raw || "—");
+
+                  return (
+                    <View key={field.key} style={s.gridItem}>
+                      <Text style={[s.fieldLabel, { color: colors.textMuted }]}>{field.label}</Text>
+                      <Text style={[s.fieldValue, { color: colors.text }]} numberOfLines={3}>
+                        {val}
+                      </Text>
+                    </View>
+                  );
+                })}
+              </View>
+            </View>
+          )}
         </ScrollView>
       )}
 
-      {/* Edit Modal */}
-      {editItem && (
-        <View style={StyleSheet.absoluteFill}>
-          <TouchableOpacity style={s.modalBackdrop} onPress={() => setEditItem(null)} />
-          <KeyboardAvoidingView
-            behavior={Platform.OS === "ios" ? "padding" : undefined}
-            style={s.modalSheet}
-          >
-            <View style={[s.sheet, { backgroundColor: colors.card }]}>
-              <View style={[s.handle, { backgroundColor: colors.border }]} />
-              <Text style={[s.sheetTitle, { color: colors.text }]}>Edit API URL</Text>
-              <Text style={[s.sheetName, { color: colors.textMuted }]}>{editItem.name}</Text>
-              <Text style={[s.sheetLabel, { color: colors.textMuted }]}>API URL</Text>
-              <TextInput
-                style={[s.sheetInput, { backgroundColor: colors.inputBg, borderColor: colors.border, color: colors.inputText }]}
-                defaultValue={editItem.url ?? ""}
-                onChangeText={(v) => setEditItem({ ...editItem, url: v })}
-                placeholder="https://example.com/api"
-                placeholderTextColor={colors.placeholder}
-                autoCapitalize="none"
-                keyboardType="url"
-                autoFocus
-              />
-              <View style={s.sheetBtnRow}>
-                <TouchableOpacity
-                  style={[s.cancelBtn, { borderColor: colors.border }]}
-                  onPress={() => setEditItem(null)}
-                >
-                  <Text style={[s.cancelTxt, { color: colors.text }]}>Cancel</Text>
-                </TouchableOpacity>
-                <TouchableOpacity
-                  style={[s.saveBtn, { backgroundColor: colors.primary, opacity: saving ? 0.7 : 1 }]}
-                  onPress={() => handleSave(editItem.url ?? "")}
-                  disabled={saving}
-                >
-                  {saving
-                    ? <ActivityIndicator color="#fff" size="small" />
-                    : <Text style={s.saveTxt}>Save</Text>
-                  }
-                </TouchableOpacity>
-              </View>
-            </View>
-          </KeyboardAvoidingView>
-        </View>
-      )}
+      <UpsertModal
+        visible={modalVisible}
+        initial={settings}
+        colors={colors}
+        saving={saving}
+        onClose={() => setModal(false)}
+        onSave={handleSave}
+      />
     </SafeAreaView>
   );
 }
 
-function styles(colors: any) {
+function makeStyles(colors: any) {
   return StyleSheet.create({
     safe:          { flex: 1 },
     loader:        { flex: 1, justifyContent: "center" },
-    scroll:        { padding: 16, paddingBottom: 40 },
-    banner:        { flexDirection: "row", gap: 8, alignItems: "flex-start", borderRadius: 12, padding: 12, borderWidth: 1, marginBottom: 16 },
-    bannerTxt:     { fontSize: 12, flex: 1, lineHeight: 18 },
-    errorBox:      { flex: 1, alignItems: "center", justifyContent: "center", gap: 12 },
-    errorText:     { fontSize: 14, textAlign: "center", paddingHorizontal: 32 },
+    centered:      { flex: 1, alignItems: "center", justifyContent: "center", gap: 12 },
+    msg:           { fontSize: 14, textAlign: "center", paddingHorizontal: 32 },
     retryBtn:      { borderRadius: 10, paddingHorizontal: 28, paddingVertical: 12 },
     retryTxt:      { color: "#fff", fontWeight: "700" },
-    emptyBox:      { flex: 1, alignItems: "center", justifyContent: "center", gap: 10 },
-    emptyText:     { fontSize: 14 },
-    modalBackdrop: { ...StyleSheet.absoluteFill, backgroundColor: "rgba(0,0,0,0.5)" },
-    modalSheet:    { position: "absolute", bottom: 0, left: 0, right: 0 },
-    sheet:         { borderTopLeftRadius: 24, borderTopRightRadius: 24, padding: 24, paddingBottom: 36 },
-    handle:        { width: 40, height: 4, borderRadius: 2, alignSelf: "center", marginBottom: 16 },
-    sheetTitle:    { fontSize: 18, fontWeight: "800", marginBottom: 4 },
-    sheetName:     { fontSize: 13, marginBottom: 16 },
-    sheetLabel:    { fontSize: 11, fontWeight: "700", textTransform: "uppercase", letterSpacing: 0.5, marginBottom: 6 },
-    sheetInput:    { borderRadius: 12, borderWidth: 1, paddingHorizontal: 14, paddingVertical: 13, fontSize: 14, marginBottom: 20 },
-    sheetBtnRow:   { flexDirection: "row", gap: 12 },
-    cancelBtn:     { flex: 1, borderRadius: 12, borderWidth: 1, paddingVertical: 14, alignItems: "center" },
-    cancelTxt:     { fontWeight: "700" },
-    saveBtn:       { flex: 1, borderRadius: 12, paddingVertical: 14, alignItems: "center" },
-    saveTxt:       { color: "#fff", fontWeight: "700", fontSize: 15 },
+    scrollContent: { padding: 16, paddingBottom: 32 },
+    emptyCard:     {
+      alignItems: "center", justifyContent: "center",
+      paddingVertical: 60, gap: 14,
+    },
+    emptyTxt:      { fontSize: 14, textAlign: "center", lineHeight: 22, marginBottom: 8 },
+    inlineAddBtn:  {
+      flexDirection: "row", alignItems: "center", gap: 6,
+      borderRadius: 10, paddingHorizontal: 20, paddingVertical: 11,
+      elevation: 2, shadowColor: "#000", shadowOffset: { width: 0, height: 1 },
+      shadowOpacity: 0.2, shadowRadius: 1.41,
+    },
+    inlineAddTxt:  { color: "#fff", fontWeight: "700", fontSize: 14 },
+    configCard:    {
+      borderRadius: 16, borderWidth: 1, padding: 16,
+      elevation: 2,
+      shadowColor: "#000", shadowOffset: { width: 0, height: 1 },
+      shadowOpacity: 0.1, shadowRadius: 3,
+    },
+    cardHeader:    {
+      flexDirection: "row", justifyContent: "space-between",
+      alignItems: "center", marginBottom: 16, paddingBottom: 12,
+      borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border,
+    },
+    cardTitle:     { fontSize: 15, fontWeight: "700" },
+    actionRow:     { flexDirection: "row", gap: 10 },
+    iconBtn:       {
+      width: 34, height: 34, borderRadius: 8,
+      alignItems: "center", justifyContent: "center",
+    },
+    gridContainer: { flexDirection: "row", flexWrap: "wrap", rowGap: 16 },
+    gridItem:      { width: "50%", paddingRight: 8 },
+    fieldLabel:    { fontSize: 10, fontWeight: "700", letterSpacing: 0.4, marginBottom: 4 },
+    fieldValue:    { fontSize: 13, fontWeight: "500", lineHeight: 18 },
   });
 }

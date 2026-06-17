@@ -6,16 +6,16 @@ import { useNavigation } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import React, { useEffect, useState } from "react";
 import {
-    ActivityIndicator,
-    Image,
-    Modal,
-    Platform,
-    ScrollView,
-    StyleSheet,
-    Text,
-    TextInput,
-    TouchableOpacity,
-    View,
+  ActivityIndicator,
+  Image,
+  Modal,
+  Platform,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  View,
 } from "react-native";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import ProfileSwitcher from "../../components/ProfileSwitcher";
@@ -74,14 +74,15 @@ const NAV_BOTTOM = [
   { label: "Logout",   icon: "log-out-outline",     route: "/logout", danger: true },
 ];
 
-const FILTER_OPTIONS   = ["All", "Corporate", "Hospital", "Other"] as const;
+const FILTER_OPTIONS   = ["All", "Corporate", "Hospital", "Lab", "Pharmacies"] as const;
 const PER_PAGE_OPTIONS = [10, 25, 50];
 const API_BASE         = "http://68.178.167.169/fdh";
 
 const TYPE_ICON: Record<string, string> = {
   corporate: "briefcase-outline",
   hospital:  "medkit-outline",
-  other:     "business-outline",
+  lab:       "flask-outline",
+  pharmacy:  "medical-outline",
 };
 const getTypeIcon = (type: string) =>
   TYPE_ICON[type.toLowerCase()] ?? "business-outline";
@@ -328,7 +329,7 @@ export default function OrganizationsScreen() {
             <Ionicons name="search-outline" size={16} color={isDark ? "#64748B" : "#9CA3AF"} />
             <TextInput
               style={s.searchInput}
-              placeholder="Search by name or ID…"
+              placeholder="Search by name or ID"
               placeholderTextColor={isDark ? "#475569" : "#9CA3AF"}
               value={search}
               onChangeText={setSearch}
@@ -341,9 +342,6 @@ export default function OrganizationsScreen() {
           </View>
           <TouchableOpacity style={s.filterIconBtn} onPress={() => setFilterOpen(true)}>
             <Ionicons name="options-outline" size={20} color={colors.primary} />
-          </TouchableOpacity>
-          <TouchableOpacity style={s.filterIconBtn} onPress={fetchOrganizations}>
-            <Ionicons name="refresh-outline" size={20} color={colors.primary} />
           </TouchableOpacity>
         </View>
 

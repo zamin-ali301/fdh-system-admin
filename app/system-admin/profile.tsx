@@ -3,25 +3,25 @@ import Ionicons from "react-native-vector-icons/Ionicons";
 
 import AsyncStorage from "@react-native-async-storage/async-storage";
 
+import { useNavigation } from "@react-navigation/native";
+import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import React, { useEffect, useRef, useState } from "react";
 import {
-    ActivityIndicator,
-    Alert,
-    Animated,
-    Modal,
-    Platform,
-    RefreshControl,
-    ScrollView,
-    StyleSheet,
-    Text,
-    TextInput,
-    TouchableOpacity,
-    View,
+  ActivityIndicator,
+  Alert,
+  Animated,
+  Modal,
+  Platform,
+  RefreshControl,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  View,
 } from "react-native";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import { useLang } from "../../context/LangContext";
-import { useNavigation } from "@react-navigation/native";
-import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import type { RootStackParamList } from "../../navigation/types";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -331,12 +331,6 @@ export default function ProfileScreen() {
             <Ionicons name="arrow-back" size={22} color={colors.primary} />
           </TouchableOpacity>
           <Text style={[s.headerTitle, { color: colors.text }]}>My Profile</Text>
-          <TouchableOpacity
-            style={[s.refreshBtn, { backgroundColor: colors.surface, borderColor: colors.border }]}
-            onPress={() => loadProfile(true)}
-          >
-            <Ionicons name="refresh-outline" size={18} color={colors.primary} />
-          </TouchableOpacity>
         </View>
 
         {/* ── Loading skeleton ── */}
@@ -562,8 +556,6 @@ function styles(colors: any, isDark: boolean) {
     },
     backBtn:     { padding: 4 },
     headerTitle: { flex: 1, fontSize: 18, fontWeight: "800" },
-    refreshBtn:  { width: 36, height: 36, borderRadius: 10, alignItems: "center", justifyContent: "center", borderWidth: 0.5 },
-
     // Loading
     loadingCenter: { flex: 1, alignItems: "center", justifyContent: "center", padding: 32, gap: 12 },
     skeletonAvatar:{ width: 90, height: 90, borderRadius: 45 },

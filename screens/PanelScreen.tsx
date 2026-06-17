@@ -1,3 +1,4 @@
+import Clipboard from "@react-native-clipboard/clipboard";
 import Ionicons from "react-native-vector-icons/Ionicons";
 
 import AsyncStorage from "@react-native-async-storage/async-storage";
@@ -26,6 +27,7 @@ const BASE_URL          = "http://68.178.167.169/fdh";
 const API_VER           = "v1";
 const PAGE_SIZE_OPTIONS = [10, 25, 50, 100];
 const FILTER_W          = 260;
+const DOUBLE_PRESS_DELAY = 300; // ms window to detect a double-tap on a card
 
 // ── Types ──────────────────────────────────────────────────────────────────────
 type CaseEntry = {
@@ -36,6 +38,7 @@ type CaseEntry = {
   employee:        string;
   relation:        string;
   assignedTo:      string;
+  claimManagementOfficer: string;
   corporate:       string;
   company:         string;
   folioNo:         string;
@@ -79,6 +82,12 @@ function str(val: any, fb = "—"): string {
   return String(val);
 }
 
+// Whether a case currently has someone assigned to it.
+function isAssigned(entry: CaseEntry | null): boolean {
+  if (!entry) return false;
+  return !!(entry.assignedTo && entry.assignedTo.trim() !== "" && entry.assignedTo !== "—");
+}
+
 function mapPanelRow(raw: any): CaseEntry {
   return {
     id:              str(raw?.caseId ?? raw?.id ?? raw?.invoiceId, String(Math.random())),
@@ -87,7 +96,15 @@ function mapPanelRow(raw: any): CaseEntry {
     patientName:     str(raw?.patientName   ?? raw?.patient?.name ?? raw?.patient?.fullName),
     employee:        str(raw?.employeeName  ?? raw?.employee       ?? raw?.insuredName),
     relation:        str(raw?.relation      ?? raw?.relationship   ?? raw?.patientRelation),
-    assignedTo:      str(raw?.assignedTo    ?? raw?.assignedUser   ?? raw?.assignee),
+    assignedTo:      str(
+      raw?.assignedTo ?? raw?.assignedUser ?? raw?.assignee ??
+      raw?.assignedToName ?? raw?.assigneeName ?? raw?.caseOwner ??
+      raw?.handledBy ?? raw?.ownerName ?? raw?.assignedUserName
+    ),
+    claimManagementOfficer:
+      (raw?.claimManagementOfficer ?? "").toString().toUpperCase() === "ERP.USER"
+        ? "AskHealth"
+        : (raw?.claimManagementOfficer || ""),
     corporate:       str(raw?.corporateName ?? raw?.corporate      ?? raw?.insurer),
     company:         str(raw?.companyName   ?? raw?.company        ?? raw?.employerName),
     folioNo:         str(raw?.folioNo       ?? raw?.folio          ?? raw?.folioNumber),
@@ -153,7 +170,54 @@ function getAvatar(name: string): { initials: string; bg: string } {
   return { initials, bg: `hsl(${hue}, 55%, 78%)` };
 }
 
+// Parse an API response body once, safely, so both success and error paths
+// can inspect it without a second (already-consumed-stream) read attempt.
+async function readBody(res: Response): Promise<any> {
+  try {
+    const text = await res.text();
+    if (!text) return null;
+    try { return JSON.parse(text); } catch { return text; }
+  } catch {
+    return null;
+  }
+}
+
+// Extract a human-readable message from a parsed response body.
+function extractMsg(body: any, res: Response): string {
+  if (body == null) return `Request failed (${res.status})`;
+  if (typeof body === "string") return body.trim() || `Request failed (${res.status})`;
+  const msg =
+    body?.message ??
+    body?.error ??
+    body?.title ??
+    body?.errors?.[0]?.message ??
+    body?.errors?.[0];
+  return msg ? String(msg) : `Request failed (${res.status})`;
+}
+
+// Some backends return HTTP 200 with a payload that still signals failure
+// (e.g. { success: false, message: "..." }). Treat that as a failure too,
+// since res.ok alone can't be trusted to mean "the assignment happened."
+function bodyIndicatesFailure(body: any): boolean {
+  if (body == null || typeof body !== "object") return false;
+  if (body.success === false) return true;
+  if (body.isSuccess === false) return true;
+  if (body.status === false) return true;
+  if (body.error) return true;
+  return false;
+}
+
 const FILTER_FIELDS = ["Patient", "Company", "Corporate", "Status", "Hospital", "GOP No", "Folio No", "Policy No"];
+
+// ── Chat types ─────────────────────────────────────────────────────────────────
+type ChatMessage = {
+  id:      string;
+  author:  string;
+  isMe:    boolean;
+  text:    string;
+  time:    string;
+  isSystem?: boolean;
+};
 
 // ── Component ──────────────────────────────────────────────────────────────────
 export default function PanelScreen() {
@@ -162,6 +226,7 @@ export default function PanelScreen() {
   const { colors } = useThemeLanguage();
 
   const [activeTab, setActiveTab]         = useState<"GOPs" | "Settlements">("GOPs");
+  const [cmoMode, setCmoMode]             = useState<"All" | "Manual" | "Auto">("All");
   const [allEntries, setAllEntries]       = useState<CaseEntry[]>([]);
   const [loading, setLoading]             = useState(false);
   const [searchText, setSearchText]       = useState("");
@@ -170,9 +235,74 @@ export default function PanelScreen() {
   const [selectedCase, setSelectedCase]   = useState<CaseEntry | null>(null);
   const [detailVisible, setDetailVisible] = useState(false);
   const [unassigning, setUnassigning]     = useState(false);
+  const [assigning, setAssigning]         = useState(false);
   const [filterOpen, setFilterOpen]       = useState(false);
   const [filterValues, setFilterValues]   = useState<Record<string, string>>({});
   const [totalFromApi, setTotalFromApi]   = useState(0);
+  const [detailLoading, setDetailLoading] = useState(false);
+
+  // Open the detail modal, then immediately re-verify the case's real
+  // assignment state from the server. The Panel list endpoint's assignedTo
+  // field appears unreliable/empty even for assigned cases (confirmed by
+  // 409s on assign), so we can't trust it to decide which button to show.
+  const openCaseDetail = async (item: CaseEntry) => {
+    setSelectedCase(item);
+    setDetailVisible(true);
+    setDetailLoading(true);
+    try {
+      const token = await AsyncStorage.getItem("fdh_access_token");
+      if (!token) { setDetailLoading(false); return; }
+      const headers: Record<string, string> = {
+        Authorization: `Bearer ${token}`,
+        "Content-Type": "application/json",
+        Accept: "application/json",
+      };
+
+      const urls = [
+        `${BASE_URL}/api/${API_VER}/Corporate/cases/${item.caseId}`,
+        `${BASE_URL}/api/${API_VER}/InsuranceCase/${item.caseId}`,
+      ];
+
+      for (const url of urls) {
+        try {
+          const res = await fetch(url, { headers });
+          if (!res.ok) continue;
+          const data = await res.json();
+          console.log("[CaseDetail]", url, data);
+          const raw = data?.data ?? data;
+          const freshAssignedTo = str(
+            raw?.assignedTo ?? raw?.assignedUser ?? raw?.assignee ??
+            raw?.assignedToName ?? raw?.assigneeName ?? raw?.caseOwner ??
+            raw?.handledBy ?? raw?.ownerName ?? raw?.assignedUserName ??
+            raw?.currentAssignee ?? raw?.assignedTo?.name
+          );
+          if (freshAssignedTo && freshAssignedTo !== "—") {
+            setSelectedCase((prev) => (prev ? { ...prev, assignedTo: freshAssignedTo } : prev));
+            setAllEntries((prev) =>
+              prev.map((e) => (e.id === item.id ? { ...e, assignedTo: freshAssignedTo } : e))
+            );
+          }
+          break;
+        } catch { /* try next url */ }
+      }
+    } finally {
+      setDetailLoading(false);
+    }
+  };
+
+
+  // Collapsed/expanded state per card (by id)
+  const [expandedIds, setExpandedIds]     = useState<Record<string, boolean>>({});
+
+  // Tracks last tap timestamp per card id, used to detect double-taps
+  const lastTapRef = useRef<Record<string, number>>({});
+
+  // Chat modal state
+  const [chatVisible, setChatVisible]     = useState(false);
+  const [chatCase, setChatCase]           = useState<CaseEntry | null>(null);
+  const [chatTab, setChatTab]             = useState<"Chat" | "Documents" | "Invoice" | "Med. History">("Chat");
+  const [chatInput, setChatInput]         = useState("");
+  const [chatMessages, setChatMessages]   = useState<ChatMessage[]>([]);
 
   const slideAnim = useRef(new Animated.Value(FILTER_W)).current;
 
@@ -184,6 +314,54 @@ export default function PanelScreen() {
     Animated.timing(slideAnim, { toValue: FILTER_W, useNativeDriver: true, duration: 200 }).start(() =>
       setFilterOpen(false)
     );
+  };
+
+  const toggleExpand = (id: string) => {
+    setExpandedIds((prev) => ({ ...prev, [id]: !prev[id] }));
+  };
+
+  const openChat = (item: CaseEntry) => {
+    setChatCase(item);
+    setChatTab("Chat");
+    // Seed with a system message; real implementation should fetch chat history
+    // for the case (e.g. from a CaseDiscussion endpoint) here.
+    setChatMessages([
+      {
+        id: "sys-1",
+        author: "system",
+        isMe: false,
+        isSystem: true,
+        text: "Invoice payment allocation finalized.",
+        time: fmtDate(new Date().toISOString()),
+      },
+    ]);
+    setChatVisible(true);
+  };
+
+  const sendChatMessage = () => {
+    const trimmed = chatInput.trim();
+    if (!trimmed) return;
+    setChatMessages((prev) => [
+      ...prev,
+      {
+        id: String(Date.now()),
+        author: "You",
+        isMe: true,
+        text: trimmed,
+        time: fmtDate(new Date().toISOString()),
+      },
+    ]);
+    setChatInput("");
+  };
+
+  const copyCaseId = (caseId: string) => {
+    if (!caseId || caseId === "—") return;
+    try {
+      Clipboard.setString(caseId);
+      Alert.alert("Copied", `Case ID ${caseId} copied to clipboard.`);
+    } catch {
+      Alert.alert("Case ID", caseId);
+    }
   };
 
   // ── Fetch ────────────────────────────────────────────────────────────────────
@@ -280,11 +458,117 @@ export default function PanelScreen() {
 
   useEffect(() => { fetchCases(); }, [fetchCases]);
 
+  // ── Assign (used both by the "Assign Case" button and the double-tap gesture) ──
+  // NOTE: we don't yet know for certain the backend route/verb/body shape
+  // for assignment (it was never confirmed against a spec). To find the
+  // real cause of "not being assigned to anyone" we: (1) log the exact
+  // request + response so it can be inspected in Metro/logcat, (2) treat
+  // a 200 OK with a failure-shaped body as a failure instead of silently
+  // reporting success, and (3) fall back to a second common route shape
+  // if the first one 404s, since assignment endpoints are commonly nested
+  // either under /Corporate/cases/{id}/assign or /InsuranceCase/{id}/assign.
+  const handleAssign = async (caseToAssign?: CaseEntry) => {
+    const target = caseToAssign ?? selectedCase;
+    if (!target) return;
+    setAssigning(true);
+    try {
+      const [token, rawUser] = await Promise.all([
+        AsyncStorage.getItem("fdh_access_token"),
+        AsyncStorage.getItem("fdh_user"),
+      ]);
+
+      if (!token) {
+        Alert.alert("Session expired", "Please log in again.");
+        setAssigning(false);
+        return;
+      }
+
+      const user = rawUser ? JSON.parse(rawUser) : {};
+      const currentUserId =
+        user?.id ?? user?.userId ?? user?.fdhId ?? user?.fdh_id ??
+        user?.employeeId ?? user?.userFhirId ?? user?.employeeFhirId ?? undefined;
+
+      if (!currentUserId) {
+        Alert.alert(
+          "Error",
+          "Could not determine your user ID for assignment. Please log out and log in again."
+        );
+        setAssigning(false);
+        return;
+      }
+
+      // Send the user id under every plausible field name at once —
+      // consistent with the "search text under all plausible field names"
+      // fallback pattern used elsewhere in this app, since the exact
+      // key the backend expects isn't documented.
+      const body = {
+        userId: currentUserId,
+        assignedToId: currentUserId,
+        assignedUserId: currentUserId,
+        assigneeId: currentUserId,
+        employeeId: currentUserId,
+      };
+
+      const headers: Record<string, string> = {
+        Authorization: `Bearer ${token}`,
+        "Content-Type": "application/json",
+        Accept: "application/json",
+      };
+
+      const primaryUrl = `${BASE_URL}/api/${API_VER}/Corporate/cases/${target.caseId}/assign`;
+      console.log("[Assign] POST", primaryUrl, "body:", body);
+
+      let res = await fetch(primaryUrl, { method: "POST", headers, body: JSON.stringify(body) });
+      let parsedBody = await readBody(res);
+      console.log("[Assign] response", res.status, parsedBody);
+
+      // Fallback: some backends key assignment off the InsuranceCase
+      // resource instead of the Corporate one. Only try this if the
+      // primary route doesn't exist at all (404/405).
+      if (!res.ok && (res.status === 404 || res.status === 405)) {
+        const fallbackUrl = `${BASE_URL}/api/${API_VER}/InsuranceCase/${target.caseId}/assign`;
+        console.log("[Assign] primary route missing, trying fallback:", fallbackUrl);
+        res = await fetch(fallbackUrl, { method: "POST", headers, body: JSON.stringify(body) });
+        parsedBody = await readBody(res);
+        console.log("[Assign] fallback response", res.status, parsedBody);
+      }
+
+      const failed = !res.ok || bodyIndicatesFailure(parsedBody);
+
+      if (!failed) {
+        // Reflect the assignment immediately in local state so the UI
+        // (card + detail modal) doesn't wait on a full refetch to update.
+        const currentUserName =
+          user?.fullName ?? user?.username ?? user?.userName ?? "You";
+        setAllEntries((prev) =>
+          prev.map((e) => (e.id === target.id ? { ...e, assignedTo: currentUserName } : e))
+        );
+        setSelectedCase((prev) =>
+          prev && prev.id === target.id ? { ...prev, assignedTo: currentUserName } : prev
+        );
+        fetchCases();
+      } else if (res.status === 409) {
+        // 409 here means the backend already considers this case assigned
+        // (our local assignedTo field was stale/out of sync with the
+        // server). Re-sync from the server instead of just erroring out,
+        // so the card flips from "Assign" to "Unassign" immediately.
+        const msg = extractMsg(parsedBody, res);
+        Alert.alert("Already Assigned", msg || "This case is already assigned. Refreshing…");
+        setDetailVisible(false);
+        fetchCases();
+      } else {
+        const msg = extractMsg(parsedBody, res);
+        Alert.alert("Error", `Failed to assign case.\n${msg}\n(status ${res.status})`);
+      }
+    } catch (err: any) {
+      console.log("[Assign] network error", err);
+      Alert.alert("Error", `Network error.\n${err?.message ?? err}`);
+    } finally {
+      setAssigning(false);
+    }
+  };
+
   // ── Unassign ──────────────────────────────────────────────────────────────
-  // Accepts the target case directly instead of relying on `selectedCase` state,
-  // because state reads inside a setTimeout-deferred closure were stale (the
-  // card's tap handler would fire this with the PREVIOUS selectedCase, not the
-  // one just tapped — silently unassigning the wrong case or doing nothing).
   const handleUnassign = async (caseToUnassign?: CaseEntry) => {
     const target = caseToUnassign ?? selectedCase;
     if (!target) return;
@@ -296,22 +580,77 @@ export default function PanelScreen() {
           setUnassigning(true);
           try {
             const token = await AsyncStorage.getItem("fdh_access_token");
-            const res = await fetch(
-              `${BASE_URL}/api/${API_VER}/Corporate/cases/${target.caseId}/assign`,
-              { method: "DELETE", headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" } }
-            );
-            if (res.ok) {
+            if (!token) {
+              Alert.alert("Session expired", "Please log in again.");
+              setUnassigning(false);
+              return;
+            }
+
+            const headers: Record<string, string> = {
+              Authorization: `Bearer ${token}`,
+              "Content-Type": "application/json",
+              Accept: "application/json",
+            };
+
+            const primaryUrl = `${BASE_URL}/api/${API_VER}/Corporate/cases/${target.caseId}/assign`;
+            console.log("[Unassign] DELETE", primaryUrl);
+
+            let res = await fetch(primaryUrl, { method: "DELETE", headers });
+            let parsedBody = await readBody(res);
+            console.log("[Unassign] response", res.status, parsedBody);
+
+            if (!res.ok && (res.status === 404 || res.status === 405)) {
+              const fallbackUrl = `${BASE_URL}/api/${API_VER}/InsuranceCase/${target.caseId}/assign`;
+              console.log("[Unassign] primary route missing, trying fallback:", fallbackUrl);
+              res = await fetch(fallbackUrl, { method: "DELETE", headers });
+              parsedBody = await readBody(res);
+              console.log("[Unassign] fallback response", res.status, parsedBody);
+            }
+
+            const failed = !res.ok || bodyIndicatesFailure(parsedBody);
+
+            if (!failed) {
+              // Reflect the unassignment immediately, same as assign,
+              // rather than only waiting on a full refetch.
+              setAllEntries((prev) =>
+                prev.map((e) => (e.id === target.id ? { ...e, assignedTo: "—" } : e))
+              );
+              setSelectedCase((prev) =>
+                prev && prev.id === target.id ? { ...prev, assignedTo: "—" } : prev
+              );
               Alert.alert("Success", "Case unassigned.");
               setDetailVisible(false);
               fetchCases();
             } else {
-              Alert.alert("Error", "Failed to unassign case.");
+              const msg = extractMsg(parsedBody, res);
+              Alert.alert("Error", `Failed to unassign case.\n${msg}\n(status ${res.status})`);
             }
-          } catch { Alert.alert("Error", "Network error."); }
+          } catch (err: any) {
+            console.log("[Unassign] network error", err);
+            Alert.alert("Error", `Network error.\n${err?.message ?? err}`);
+          }
           finally { setUnassigning(false); }
         },
       },
     ]);
+  };
+
+  // ── Card tap handler — single tap toggles expand, double tap on an
+  //    unassigned case auto-assigns it to the current admin ──────────────────
+  const handleCardPress = (item: CaseEntry) => {
+    const now = Date.now();
+    const lastTap = lastTapRef.current[item.id] ?? 0;
+
+    if (now - lastTap < DOUBLE_PRESS_DELAY) {
+      lastTapRef.current[item.id] = 0;
+      if (!isAssigned(item)) {
+        handleAssign(item);
+      }
+      return;
+    }
+
+    lastTapRef.current[item.id] = now;
+    toggleExpand(item.id);
   };
 
   // ── Client-side filter + paginate ─────────────────────────────────────────
@@ -344,7 +683,13 @@ export default function PanelScreen() {
       }
     });
 
-    return matchSearch && matchFilters;
+    const hasCmo = !!(e.claimManagementOfficer && e.claimManagementOfficer.trim() !== "");
+    const matchCmoMode =
+      cmoMode === "All"    ? true :
+      cmoMode === "Manual" ? !hasCmo :
+      /* Auto */             hasCmo;
+
+    return matchSearch && matchFilters && matchCmoMode;
   });
 
   const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
@@ -367,18 +712,17 @@ export default function PanelScreen() {
   const renderCard = ({ item }: { item: CaseEntry }) => {
     const { initials, bg } = getAvatar(item.patientName);
     const sc = statusColor(item.status);
+    const isExpanded = !!expandedIds[item.id];
 
-    // Build admin chips: assigned user + GOP no (if present)
-    const adminChips = [item.assignedTo].filter(v => v && v !== "—");
     const branchVal  = item.hospital !== "—" ? item.hospital : item.folioNo;
 
     return (
       <TouchableOpacity
         style={[s.card, { backgroundColor: colors.surface, borderColor: colors.border }]}
-        onPress={() => { setSelectedCase(item); setDetailVisible(true); }}
+        onPress={() => handleCardPress(item)}
         activeOpacity={0.75}
       >
-        {/* ── Top row: avatar + name/date + edit/delete ── */}
+        {/* ── Top row: avatar + name/employee(fdh id) + person/chat actions ── */}
         <View style={s.cardTop}>
           <View style={[s.avatar, { backgroundColor: bg }]}>
             <Text style={s.avatarText}>{initials}</Text>
@@ -389,67 +733,78 @@ export default function PanelScreen() {
               {item.patientName}
             </Text>
             <Text style={[s.cardSub, { color: colors.textMuted }]} numberOfLines={1}>
-              Created: {item.createdDate}
+              {item.employee !== "—" ? item.employee : item.patientName} ({item.fdhId})
             </Text>
           </View>
 
           <View style={s.cardActions}>
-            {/* Edit */}
+            {/* Info / person button — opens details modal */}
             <TouchableOpacity
               style={[s.actionBtn, { backgroundColor: colors.primary }]}
-              onPress={() => { setSelectedCase(item); setDetailVisible(true); }}
+              onPress={() => openCaseDetail(item)}
             >
-              <Ionicons name="pencil" size={15} color="#fff" />
+              <Ionicons name="person-outline" size={16} color="#fff" />
             </TouchableOpacity>
-            {/* Delete / Unassign — pass `item` directly, no stale state round-trip */}
+            {/* Chat button — opens Case Discussion modal */}
             <TouchableOpacity
-              style={[s.actionBtn, { backgroundColor: "#EF4444" }]}
-              onPress={() => handleUnassign(item)}
+              style={[s.actionBtn, { backgroundColor: "#0EA5E9" }]}
+              onPress={() => openChat(item)}
             >
-              <Ionicons name="trash" size={15} color="#fff" />
+              <Ionicons name="chatbubble-ellipses-outline" size={16} color="#fff" />
             </TouchableOpacity>
           </View>
         </View>
 
-        <View style={[s.cardDivider, { backgroundColor: colors.border }]} />
+        {/* ── Collapsed view stops here. Expanded view reveals Case ID / Hospital / Status ── */}
+        {isExpanded && (
+          <>
+            <View style={[s.cardDivider, { backgroundColor: colors.border }]} />
 
-        {/* ── Admins row ── */}
-        <View style={s.cardMeta}>
-          <Ionicons name="person-outline" size={14} color={colors.textMuted} style={s.metaIcon} />
-          <Text style={[s.metaLabel, { color: colors.textMuted }]}>Admins</Text>
-          <View style={s.chipRow}>
-            {adminChips.length > 0
-              ? adminChips.map((chip, i) => (
-                  <View key={i} style={[s.chip, { backgroundColor: colors.primaryLight ?? "#EFF6FF" }]}>
-                    <Text style={[s.chipText, { color: colors.primary }]} numberOfLines={1}>{chip}</Text>
-                  </View>
-                ))
-              : <Text style={[s.metaValue, { color: colors.textMuted }]}>—</Text>
-            }
-          </View>
-        </View>
+            {/* ── Case ID row (copyable) ── */}
+            <View style={s.cardMeta}>
+              <Ionicons name="pricetag-outline" size={14} color={colors.textMuted} style={s.metaIcon} />
+              <Text style={[s.metaLabel, { color: colors.textMuted }]}>Case ID</Text>
+              <TouchableOpacity
+                style={s.caseIdWrap}
+                onPress={(e) => { e.stopPropagation?.(); copyCaseId(item.caseId); }}
+              >
+                <Text style={[s.metaValue, { color: colors.text }]} numberOfLines={1}>{item.caseId}</Text>
+                <Ionicons name="copy-outline" size={13} color={colors.primary} style={{ marginLeft: 6 }} />
+              </TouchableOpacity>
+            </View>
 
-        <View style={[s.cardDivider, { backgroundColor: colors.border }]} />
+            <View style={[s.cardDivider, { backgroundColor: colors.border }]} />
 
-        {/* ── Hospital row ── */}
-        <View style={s.cardMeta}>
-          <Ionicons name="business-outline" size={14} color={colors.textMuted} style={s.metaIcon} />
-          <Text style={[s.metaLabel, { color: colors.textMuted }]}>Hospital</Text>
-          <Text style={[s.metaValue, { color: colors.textMuted }]} numberOfLines={1}>
-            {branchVal !== "—" ? branchVal : "—"}
-          </Text>
-        </View>
+            {/* ── Hospital row ── */}
+            <View style={s.cardMeta}>
+              <Ionicons name="business-outline" size={14} color={colors.textMuted} style={s.metaIcon} />
+              <Text style={[s.metaLabel, { color: colors.textMuted }]}>Hospital</Text>
+              <Text style={[s.metaValue, { color: colors.textMuted }]} numberOfLines={1}>
+                {branchVal !== "—" ? branchVal : "—"}
+              </Text>
+            </View>
 
-        <View style={[s.cardDivider, { backgroundColor: colors.border }]} />
+            <View style={[s.cardDivider, { backgroundColor: colors.border }]} />
 
-        {/* ── Status row ── */}
-        <View style={[s.cardMeta, { paddingVertical: 10 }]}>
-          <Ionicons name="ellipse-outline" size={14} color={colors.textMuted} style={s.metaIcon} />
-          <Text style={[s.metaLabel, { color: colors.textMuted }]}>Status</Text>
-          <View style={[s.cardStatusBadge, { backgroundColor: sc + "18", borderColor: sc + "40" }]}>
-            <Text style={[s.cardStatusText, { color: sc }]}>{statusLabel(item.status)}</Text>
-          </View>
-        </View>
+            {/* ── Status row ── */}
+            <View style={[s.cardMeta, { paddingVertical: 10 }]}>
+              <Ionicons name="ellipse-outline" size={14} color={colors.textMuted} style={s.metaIcon} />
+              <Text style={[s.metaLabel, { color: colors.textMuted }]}>Status</Text>
+              <View style={[s.cardStatusBadge, { backgroundColor: sc + "18", borderColor: sc + "40" }]}>
+                <Text style={[s.cardStatusText, { color: sc }]}>{statusLabel(item.status)}</Text>
+              </View>
+            </View>
+
+            {/* ── Assignment hint on the card itself ── */}
+            {!isAssigned(item) && (
+              <View style={s.unassignedHint}>
+                <Text style={[s.unassignedHintText, { color: colors.textMuted }]}>
+                  Unassigned · double-tap to assign to yourself
+                </Text>
+              </View>
+            )}
+          </>
+        )}
       </TouchableOpacity>
     );
   };
@@ -462,6 +817,42 @@ export default function PanelScreen() {
   );
   const SectionTitle = ({ title }: { title: string }) => <Text style={s.sectionTitle}>{title}</Text>;
   const HDivider = () => <View style={[s.hdivider, { backgroundColor: colors.border }]} />;
+
+  // ── Chat bubble renderer ─────────────────────────────────────────────────
+  const renderChatMessage = (msg: ChatMessage) => {
+    if (msg.isSystem) {
+      return (
+        <View key={msg.id} style={s.chatSystemWrap}>
+          <View style={s.chatSystemBubble}>
+            <Text style={s.chatSystemText}>{msg.text}</Text>
+            <Text style={s.chatSystemTime}>{msg.time}</Text>
+          </View>
+        </View>
+      );
+    }
+    if (msg.isMe) {
+      return (
+        <View key={msg.id} style={s.chatRowMe}>
+          <View style={s.chatBubbleMe}>
+            <Text style={s.chatBubbleMeHeader}>
+              You <Text style={s.chatBubbleMeTime}>{msg.time}</Text>
+            </Text>
+            <Text style={s.chatBubbleMeText}>{msg.text}</Text>
+          </View>
+        </View>
+      );
+    }
+    return (
+      <View key={msg.id} style={s.chatRowThem}>
+        <View style={s.chatBubbleThem}>
+          <Text style={s.chatBubbleThemHeader}>
+            {msg.author} <Text style={s.chatBubbleThemTime}>{msg.time}</Text>
+          </Text>
+          <Text style={s.chatBubbleThemText}>{msg.text}</Text>
+        </View>
+      </View>
+    );
+  };
 
   // ── Render ─────────────────────────────────────────────────────────────────
   return (
@@ -493,13 +884,32 @@ export default function PanelScreen() {
         ))}
       </View>
 
+      {/* ── CMO Mode: All / Manual (no CMO) / Auto (has CMO) — icons removed, text-only chips ── */}
+      <View style={s.cmoRow}>
+        {(["All", "Manual", "Auto"] as const).map((mode) => (
+          <TouchableOpacity
+            key={mode}
+            style={[
+              s.cmoChip,
+              { borderColor: colors.border, backgroundColor: colors.surface },
+              cmoMode === mode && { backgroundColor: colors.primary, borderColor: colors.primary },
+            ]}
+            onPress={() => { setCmoMode(mode); setCurrentPage(1); }}
+          >
+            <Text style={[s.cmoChipText, { color: cmoMode === mode ? "#fff" : colors.textMuted }]}>
+              {mode}
+            </Text>
+          </TouchableOpacity>
+        ))}
+      </View>
+
       {/* ── Search + Filter ── */}
       <View style={s.searchRow}>
         <View style={[s.searchBox, { backgroundColor: colors.surface, borderColor: colors.border }]}>
           <Ionicons name="search-outline" size={14} color={colors.textMuted} />
           <TextInput
             style={[s.searchInput, { color: colors.text }]}
-            placeholder="Search groups"
+            placeholder="Search"
             placeholderTextColor={colors.placeholder}
             value={searchText}
             onChangeText={(t) => { setSearchText(t); setCurrentPage(1); }}
@@ -510,7 +920,7 @@ export default function PanelScreen() {
             </TouchableOpacity>
           )}
         </View>
-        {/* Icon-only filter button */}
+        {/* Filter button — icon only */}
         <TouchableOpacity
           style={[s.filterToggleBtn, { borderColor: colors.primary, backgroundColor: colors.primaryLight ?? colors.surface }]}
           onPress={openFilter}
@@ -645,8 +1055,9 @@ export default function PanelScreen() {
         <View style={s.modalOverlay}>
           <View style={[s.modalCard, { backgroundColor: colors.modalBg ?? colors.card }]}>
             <View style={[s.modalHandle, { backgroundColor: colors.border }]} />
+            {/* Close (X) — light red border, dark red icon */}
             <TouchableOpacity style={s.modalCloseBtn} onPress={() => setDetailVisible(false)}>
-              <Ionicons name="close" size={22} color={colors.text} />
+              <Ionicons name="close" size={22} color="#B91C1C" />
             </TouchableOpacity>
             <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: 30 }}>
               {selectedCase && (
@@ -670,7 +1081,12 @@ export default function PanelScreen() {
 
                   <SectionTitle title="Assignment" />
                   <HDivider />
-                  <DetailRow label="Assigned To" value={selectedCase.assignedTo} valueColor={colors.primary} />
+                  <DetailRow
+                    label="Assigned To"
+                    value={isAssigned(selectedCase) ? selectedCase.assignedTo : "Unassigned"}
+                    valueColor={isAssigned(selectedCase) ? colors.primary : "#D97706"}
+                  />
+                  <DetailRow label="CMO"         value={selectedCase.claimManagementOfficer || "—"} />
                   <DetailRow label="FDH ID"      value={selectedCase.fdhId} />
                   <DetailRow label="GOP No"      value={selectedCase.gopNo} />
 
@@ -703,7 +1119,7 @@ export default function PanelScreen() {
                   <DetailRow label="Date"         value={selectedCase.date} />
                   <DetailRow label="Created Date" value={selectedCase.createdDate} />
 
-                  {/* Calling with no args falls back to `selectedCase` via the ?? in handleUnassign */}
+                  {/* Always show Unassign Case in the details modal. */}
                   <TouchableOpacity
                     style={[s.unassignBtn, unassigning && { opacity: 0.6 }]}
                     onPress={() => handleUnassign()}
@@ -719,6 +1135,75 @@ export default function PanelScreen() {
             </ScrollView>
           </View>
         </View>
+      </Modal>
+
+      {/* ── Case Discussion (Chat) Modal — Android-styled full-screen adaptation ── */}
+      <Modal visible={chatVisible} animationType="slide" onRequestClose={() => setChatVisible(false)}>
+        <SafeAreaView style={s.chatContainer}>
+          {/* Header */}
+          <View style={s.chatHeader}>
+            <Text style={s.chatHeaderTitle} numberOfLines={1}>Case Discussion</Text>
+            <TouchableOpacity style={s.chatHeaderCloseBtn} onPress={() => setChatVisible(false)}>
+              <Ionicons name="close" size={22} color="#fff" />
+            </TouchableOpacity>
+          </View>
+
+          {/* Tabs */}
+          <View style={s.chatTabRow}>
+            {([
+              { key: "Chat" },
+              { key: "Documents" },
+              { key: "Invoice"},
+              { key: "Med. History"},
+            ] as const).map((t) => (
+              <TouchableOpacity
+                key={t.key}
+                style={s.chatTabBtn}
+                onPress={() => setChatTab(t.key)}
+              >
+                <Text style={[s.chatTabText, chatTab === t.key && s.chatTabTextActive]} numberOfLines={1}>
+                  {t.key}
+                </Text>
+                {chatTab === t.key && <View style={s.chatTabUnderline} />}
+              </TouchableOpacity>
+            ))}
+          </View>
+
+          {/* Body */}
+          {chatTab === "Chat" ? (
+            <>
+              <ScrollView style={s.chatBody} contentContainerStyle={{ paddingVertical: 12 }}>
+                {chatMessages.map(renderChatMessage)}
+              </ScrollView>
+
+              {/* Input bar */}
+              <View style={s.chatInputBar}>
+                <TextInput
+                  style={s.chatInput}
+                  placeholder="Type your message..."
+                  placeholderTextColor="#9CA3AF"
+                  value={chatInput}
+                  onChangeText={setChatInput}
+                  multiline
+                />
+                <TouchableOpacity style={s.chatIconBtn}>
+                  <Ionicons name="mic-outline" size={18} color="#6B7280" />
+                </TouchableOpacity>
+                <TouchableOpacity style={s.chatIconBtn}>
+                  <Ionicons name="eye-outline" size={18} color="#6B7280" />
+                </TouchableOpacity>
+                <TouchableOpacity style={s.chatSendBtn} onPress={sendChatMessage}>
+                  <Ionicons name="send" size={16} color="#fff" />
+                </TouchableOpacity>
+              </View>
+            </>
+          ) : (
+            <View style={s.chatPlaceholder}>
+              <Ionicons name="folder-open-outline" size={40} color="#CBD5E1" />
+              <Text style={s.chatPlaceholderText}>{chatTab} content goes here</Text>
+            </View>
+          )}
+        </SafeAreaView>
       </Modal>
     </SafeAreaView>
   );
@@ -788,6 +1273,15 @@ function makeStyles(colors: Colors) {
     activeTab:     {},
     tabText:       { fontSize: 13, fontWeight: "600" },
 
+    // CMO Manual/Auto filter row — text-only chips (icons removed)
+    cmoRow: { flexDirection: "row", paddingHorizontal: 16, paddingTop: 6, paddingBottom: 8, gap: 8 },
+    cmoChip: {
+      alignItems: "center", justifyContent: "center",
+      paddingHorizontal: 16, paddingVertical: 6, borderRadius: 20,
+      borderWidth: 1,
+    },
+    cmoChipText: { fontSize: 12, fontWeight: "600" },
+
     // Search
     searchRow: {
       flexDirection: "row", alignItems: "center",
@@ -800,12 +1294,14 @@ function makeStyles(colors: Colors) {
       borderWidth: 0.2, gap: 5,
     },
     searchInput:       { flex: 1, fontSize: 13, paddingVertical: 0 },
+    // Filter button — icon only, fixed square footprint
     filterToggleBtn:   {
       width: 34, height: 34, borderRadius: 8,
       borderWidth: 1, alignItems: "center", justifyContent: "center",
+      position: "relative",
     },
     filterBadge: {
-      position: "absolute", top: -4, right: -4,
+      position: "absolute", top: -6, right: -6,
       borderRadius: 8, width: 15, height: 15,
       alignItems: "center", justifyContent: "center",
     },
@@ -815,9 +1311,9 @@ function makeStyles(colors: Colors) {
     listContent: { paddingHorizontal: 16, paddingTop: 12, paddingBottom: 16, gap: 12 },
     card: {
       borderRadius: 16, borderWidth: 1,
-      paddingTop: 14, paddingHorizontal: 14, paddingBottom: 0,
+      paddingTop: 14, paddingHorizontal: 14, paddingBottom: 14,
     },
-    cardTop:      { flexDirection: "row", alignItems: "center", gap: 12, marginBottom: 12 },
+    cardTop:      { flexDirection: "row", alignItems: "center", gap: 12 },
     avatar:       { width: 48, height: 48, borderRadius: 14, alignItems: "center", justifyContent: "center" },
     avatarText:   { fontSize: 16, fontWeight: "800", color: "#fff" },
     cardTitleWrap:{ flex: 1, minWidth: 0 },
@@ -826,7 +1322,7 @@ function makeStyles(colors: Colors) {
     cardActions:  { flexDirection: "row", gap: 8 },
     actionBtn:    { width: 36, height: 36, borderRadius: 10, alignItems: "center", justifyContent: "center" },
 
-    cardDivider:  { height: StyleSheet.hairlineWidth, marginHorizontal: -14 },
+    cardDivider:  { height: StyleSheet.hairlineWidth, marginHorizontal: -14, marginTop: 12 },
     cardMeta:     { flexDirection: "row", alignItems: "center", paddingVertical: 11, gap: 8 },
     metaIcon:     { width: 18 },
     metaLabel:    { fontSize: 13, width: 60 },
@@ -834,6 +1330,7 @@ function makeStyles(colors: Colors) {
     chipRow:      { flex: 1, flexDirection: "row", flexWrap: "wrap", gap: 6 },
     chip:         { borderRadius: 20, paddingHorizontal: 10, paddingVertical: 3 },
     chipText:     { fontSize: 12, fontWeight: "600" },
+    caseIdWrap:   { flex: 1, flexDirection: "row", alignItems: "center" },
 
     cardStatusBadge: {
       borderRadius: 6, borderWidth: 1,
@@ -841,6 +1338,9 @@ function makeStyles(colors: Colors) {
       alignSelf: "flex-start",
     },
     cardStatusText:  { fontSize: 10, fontWeight: "700" },
+
+    unassignedHint: { paddingTop: 8 },
+    unassignedHintText: { fontSize: 11, fontStyle: "italic" },
 
     // Loading / empty
     loadingBox:    { flex: 1, alignItems: "center", justifyContent: "center", paddingVertical: 60 },
@@ -892,7 +1392,12 @@ function makeStyles(colors: Colors) {
     modalOverlay:    { flex: 1, backgroundColor: "rgba(0,0,0,0.45)", justifyContent: "flex-end" },
     modalCard:       { borderTopLeftRadius: 24, borderTopRightRadius: 24, padding: 20, maxHeight: "90%" },
     modalHandle:     { width: 40, height: 4, borderRadius: 2, alignSelf: "center", marginBottom: 16 },
-    modalCloseBtn:   { alignSelf: "flex-end", marginBottom: 4 },
+    modalCloseBtn:   {
+      alignSelf: "flex-end", marginBottom: 4,
+      width: 30, height: 30, borderRadius: 15,
+      borderWidth: 0.5, borderColor: "#FCA5A5", backgroundColor: "#FCA5A5",
+      alignItems: "center", justifyContent: "center",
+    },
     sectionTitle:    { fontSize: 13, fontWeight: "800", color: colors.text, marginTop: 18, marginBottom: 6, letterSpacing: 0.2 },
     hdivider:        { height: StyleSheet.hairlineWidth, marginBottom: 8 },
     detailRow:       { flexDirection: "row", justifyContent: "space-between", alignItems: "center", paddingVertical: 7 },
@@ -902,5 +1407,87 @@ function makeStyles(colors: Colors) {
     statusText:      { fontSize: 10, fontWeight: "700" },
     unassignBtn:     { backgroundColor: "#EF4444", borderRadius: 10, paddingVertical: 14, alignItems: "center", marginTop: 24, marginBottom: 8 },
     unassignBtnText: { color: "#fff", fontWeight: "700", fontSize: 15 },
+    assignBtn:       { backgroundColor: "#16A34A", borderRadius: 10, paddingVertical: 14, alignItems: "center", marginTop: 24, marginBottom: 8 },
+    assignBtnText:   { color: "#fff", fontWeight: "700", fontSize: 15 },
+
+    // ── Case Discussion (Chat) Modal — Android full-screen style ──────────────
+    chatContainer: { flex: 1, backgroundColor: "#F3F4F6" },
+    chatHeader: {
+      flexDirection: "row", alignItems: "center", justifyContent: "space-between",
+      backgroundColor: "#1D4ED8",
+      paddingHorizontal: 16, paddingVertical: 14,
+      elevation: 4,
+    },
+    chatHeaderTitle: { color: "#fff", fontSize: 17, fontWeight: "700", flex: 1 },
+    chatHeaderCloseBtn: {
+      width: 32, height: 32, borderRadius: 16,
+      alignItems: "center", justifyContent: "center",
+      backgroundColor: "rgba(255,255,255,0.15)",
+    },
+    chatTabRow: {
+      flexDirection: "row", backgroundColor: "#fff",
+      borderBottomWidth: 1, borderBottomColor: "#E5E7EB",
+    },
+    chatTabBtn: {
+      flex: 1, flexDirection: "row", alignItems: "center", justifyContent: "center",
+      gap: 5, paddingVertical: 12, position: "relative",
+    },
+    chatTabText: { fontSize: 11, color: "#6B7280", fontWeight: "600" },
+    chatTabTextActive: { color: "#1D4ED8" },
+    chatTabUnderline: {
+      position: "absolute", bottom: 0, left: 10, right: 10, height: 2.5,
+      backgroundColor: "#1D4ED8", borderRadius: 2,
+    },
+    chatBody: { flex: 1, paddingHorizontal: 12 },
+
+    chatSystemWrap: { alignItems: "center", marginBottom: 14 },
+    chatSystemBubble: {
+      backgroundColor: "#DBEAFE", borderRadius: 10,
+      paddingHorizontal: 14, paddingVertical: 8, maxWidth: "85%",
+    },
+    chatSystemText: { color: "#1E3A8A", fontSize: 13, textAlign: "center" },
+    chatSystemTime: { color: "#3B82F6", fontSize: 10, textAlign: "center", marginTop: 3 },
+
+    chatRowMe:   { alignItems: "flex-end", marginBottom: 10 },
+    chatBubbleMe: {
+      backgroundColor: "#1D4ED8", borderRadius: 14, borderBottomRightRadius: 4,
+      paddingHorizontal: 13, paddingVertical: 9, maxWidth: "78%",
+    },
+    chatBubbleMeHeader: { color: "#BFDBFE", fontSize: 10, fontWeight: "700", marginBottom: 2 },
+    chatBubbleMeTime: { color: "#BFDBFE", fontSize: 10, fontWeight: "400" },
+    chatBubbleMeText: { color: "#fff", fontSize: 14 },
+
+    chatRowThem: { alignItems: "flex-start", marginBottom: 10 },
+    chatBubbleThem: {
+      backgroundColor: "#fff", borderRadius: 14, borderBottomLeftRadius: 4,
+      paddingHorizontal: 13, paddingVertical: 9, maxWidth: "78%",
+      borderWidth: 1, borderColor: "#E5E7EB",
+    },
+    chatBubbleThemHeader: { color: "#374151", fontSize: 10, fontWeight: "700", marginBottom: 2 },
+    chatBubbleThemTime: { color: "#9CA3AF", fontSize: 10, fontWeight: "400" },
+    chatBubbleThemText: { color: "#111827", fontSize: 14 },
+
+    chatInputBar: {
+      flexDirection: "row", alignItems: "flex-end", gap: 6,
+      backgroundColor: "#fff", paddingHorizontal: 10, paddingVertical: 8,
+      borderTopWidth: 1, borderTopColor: "#E5E7EB",
+    },
+    chatInput: {
+      flex: 1, backgroundColor: "#F3F4F6", borderRadius: 20,
+      paddingHorizontal: 14, paddingVertical: 9, fontSize: 13,
+      maxHeight: 100, color: "#111827",
+    },
+    chatIconBtn: {
+      width: 34, height: 34, borderRadius: 17,
+      alignItems: "center", justifyContent: "center",
+      backgroundColor: "#F3F4F6",
+    },
+    chatSendBtn: {
+      width: 34, height: 34, borderRadius: 17,
+      alignItems: "center", justifyContent: "center",
+      backgroundColor: "#1D4ED8",
+    },
+    chatPlaceholder: { flex: 1, alignItems: "center", justifyContent: "center", gap: 10 },
+    chatPlaceholderText: { color: "#9CA3AF", fontSize: 13 },
   });
 }

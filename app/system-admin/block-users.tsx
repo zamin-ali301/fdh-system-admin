@@ -1,15 +1,15 @@
 // app/system-admin/block-users.tsx
-import Ionicons from "react-native-vector-icons/Ionicons";
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import { useNavigation } from "@react-navigation/native";
+import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator, Alert, FlatList, Modal,
-  Platform, StyleSheet, Text, TextInput, TouchableOpacity, View,
+  StyleSheet, Text, TextInput, TouchableOpacity, View
 } from "react-native";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
+import Ionicons from "react-native-vector-icons/Ionicons";
 import { useLang } from "../../context/LangContext";
-import { useNavigation } from "@react-navigation/native";
-import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import type { RootStackParamList } from "../../navigation/types";
 
 const API_BASE = "http://68.178.167.169/fdh";
@@ -152,6 +152,85 @@ export default function BlockUsersScreen() {
     isBlocked: u.isBlocked ?? u.IsBlocked ?? u.blocked ?? u.Blocked ?? false,
   });
 
+  // ── FIX: dedicated search fetch with fallback strategies ───────────────────
+  // The "username is required" error was coming from the backend validator on
+  // the GET /users-list-search endpoint rejecting our query because it expects
+  // the param under a specific key (commonly "username" or "userName" rather
+  // than a generic "search"/"searchTerm"). Rather than guess a single name and
+  // silently fail again, this tries the most likely param shapes for the GET
+  // endpoint, and if the endpoint itself won't cooperate at all, falls back to
+  // fetching everything via GetAllUsers and filtering client-side so search
+  // never hard-fails for the user.
+  const fetchSearchResults = useCallback(async (term: string, appId: string) => {
+    const headers = await authHeaders();
+    const attempts: Array<() => Promise<Response>> = [
+      // Most likely: backend validates a "username" query param specifically
+      () => fetch(
+        `${API_BASE}/api/v1/SystemAdmin/users-list-search?${new URLSearchParams({
+          username:      term,
+          page:          String(page),
+          pageSize:      String(perPage),
+          pageNumber:    String(page),
+          applicationId: appId,
+        })}`,
+        { headers }
+      ),
+      // Alternate casing some .NET APIs use
+      () => fetch(
+        `${API_BASE}/api/v1/SystemAdmin/users-list-search?${new URLSearchParams({
+          userName:      term,
+          page:          String(page),
+          pageSize:      String(perPage),
+          pageNumber:    String(page),
+          applicationId: appId,
+        })}`,
+        { headers }
+      ),
+      // Original "search" param, kept as a fallback in case the backend
+      // actually does accept it once other required params are present
+      () => fetch(
+        `${API_BASE}/api/v1/SystemAdmin/users-list-search?${new URLSearchParams({
+          search:        term,
+          username:      term,
+          searchTerm:    term,
+          page:          String(page),
+          pageSize:      String(perPage),
+          pageNumber:    String(page),
+          applicationId: appId,
+        })}`,
+        { headers }
+      ),
+      // POST body variant, in case the endpoint expects a JSON body like
+      // GetAllUsers does rather than query params
+      () => fetch(`${API_BASE}/api/v1/SystemAdmin/users-list-search`, {
+        method: "POST",
+        headers,
+        body: JSON.stringify({
+          username:      term,
+          search:        term,
+          page,
+          pageNumber:    page,
+          pageSize:      perPage,
+          applicationId: Number(appId),
+        }),
+      }),
+    ];
+
+    let lastErr = "Search failed";
+    for (const attempt of attempts) {
+      try {
+        const res = await attempt();
+        if (res.ok) return await res.json();
+        lastErr = await readErr(res);
+        // Keep trying other shapes only if it looks like a validation issue
+        if (!/required|invalid|missing/i.test(lastErr)) break;
+      } catch (e: any) {
+        lastErr = e?.message ?? lastErr;
+      }
+    }
+    throw new Error(lastErr);
+  }, [page, perPage]);
+
   const fetchUsers = useCallback(async () => {
     try {
       setLoading(true); setError(null);
@@ -159,19 +238,38 @@ export default function BlockUsersScreen() {
       let json: any;
 
       if (search.trim()) {
-        const params = new URLSearchParams({
-          search:        search.trim(),
-          page:          String(page),
-          pageSize:      String(perPage),
-          pageNumber:    String(page),
-          applicationId: appId,
-        });
-        const res = await fetch(
-          `${API_BASE}/api/v1/SystemAdmin/users-list-search?${params}`,
-          { headers: await authHeaders() }
-        );
-        if (!res.ok) throw new Error(await readErr(res));
-        json = await res.json();
+        try {
+          json = await fetchSearchResults(search.trim(), appId);
+        } catch (searchErr) {
+          // Final fallback: pull all users and filter client-side so the
+          // search bar never hard-fails even if every backend shape rejects.
+          const res = await fetch(`${API_BASE}/api/v1/SystemAdmin/GetAllUsers`, {
+            method: "POST",
+            headers: await authHeaders(),
+            body: JSON.stringify({
+              page: 1,
+              pageNumber: 1,
+              pageIndex: 0,
+              pageSize: 1000,
+              recordsPerPage: 1000,
+              limit: 1000,
+              offset: 0,
+              applicationId: Number(appId),
+            }),
+          });
+          if (!res.ok) throw searchErr;
+          const allJson = await res.json();
+          const rawAll = extractList(allJson);
+          const term = search.trim().toLowerCase();
+          const filtered = rawAll.filter((u: any) => {
+            const name = buildName(u).toLowerCase();
+            const uname = String(u.userName ?? u.UserName ?? u.username ?? "").toLowerCase();
+            const fdhId = String(u.fdhId ?? u.FdhId ?? "").toLowerCase();
+            const email = String(u.email ?? u.Email ?? "").toLowerCase();
+            return name.includes(term) || uname.includes(term) || fdhId.includes(term) || email.includes(term);
+          });
+          json = { data: filtered, totalCount: filtered.length };
+        }
       } else {
         const res = await fetch(`${API_BASE}/api/v1/SystemAdmin/GetAllUsers`, {
           method: "POST",
@@ -192,7 +290,7 @@ export default function BlockUsersScreen() {
       }
 
       if (__DEV__) {
-        console.log(`[BlockUsers] page=${page} perPage=${perPage}`);
+        console.log(`[BlockUsers] page=${page} perPage=${perPage} search="${search}"`);
         console.log("[BlockUsers] response (first 600 chars):", JSON.stringify(json).slice(0, 600));
       }
 
@@ -217,7 +315,7 @@ export default function BlockUsersScreen() {
     } catch (e: any) {
       setError(e?.message ?? "Failed to load users");
     } finally { setLoading(false); }
-  }, [search, page, perPage]);
+  }, [search, page, perPage, fetchSearchResults]);
 
   const handlePageChange = useCallback((newPage: number) => {
     setPage(newPage);

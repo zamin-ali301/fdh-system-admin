@@ -1,11 +1,11 @@
 // app/system-admin/discounts.tsx
-import Ionicons from "react-native-vector-icons/Ionicons";
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import { useNavigation } from "@react-navigation/native";
+import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
-  Animated,
   Dimensions,
   Modal,
   Platform,
@@ -14,12 +14,11 @@ import {
   Text,
   TextInput,
   TouchableOpacity,
-  View,
+  View
 } from "react-native";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
+import Ionicons from "react-native-vector-icons/Ionicons";
 import { useLang } from "../../context/LangContext";
-import { useNavigation } from "@react-navigation/native";
-import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import type { RootStackParamList } from "../../navigation/types";
 
 const API_BASE = "http://68.178.167.169/fdh";
@@ -166,7 +165,16 @@ export default function DiscountsScreen() {
   // ── Selected corporate for rule editing ──
   const [selectedCorp,  setSelectedCorp]  = useState<CorporateAllocation | null>(null);
 
-  // ── Modal state ──
+  // ── Corporate per-item revisions (fetched on demand) ──
+  const [corpRevisions,     setCorpRevisions]     = useState<GeneralRevision[]>([]);
+  const [corpRevLoading,    setCorpRevLoading]    = useState(false);
+  const [corpRevError,      setCorpRevError]      = useState<string | null>(null);
+
+  // ── Revisions modal state (shared: general + corporate) ──
+  const [revModalOpen, setRevModalOpen] = useState(false);
+  const [revModalType, setRevModalType] = useState<"general" | "corporate">("general");
+
+  // ── Edit/Add form modal state ──
   const [modalOpen,    setModalOpen]    = useState(false);
   const [modalType,    setModalType]    = useState<"general" | "corporate" | "partner">("general");
   const [modalLoading, setModalLoading] = useState(false);
@@ -253,6 +261,36 @@ export default function DiscountsScreen() {
       setCorpError(e?.message ?? "Could not load corporate allocations");
     } finally {
       setCorpLoading(false);
+    }
+  }, []);
+
+  // ══════════════════════════════════════════════════════════════════════════════
+  // ── API: GET /api/v1/discount-rules/corporate/{id}/revisions
+  // ══════════════════════════════════════════════════════════════════════════════
+  const fetchCorpRevisions = useCallback(async (corporateOrgFhirId: number) => {
+    setCorpRevLoading(true); setCorpRevError(null);
+    try {
+      const res  = await fetch(
+        `${API_BASE}/api/v1/discount-rules/corporate/${corporateOrgFhirId}/revisions`,
+        { headers: await authHeaders() }
+      );
+      const json = await res.json().catch(() => null);
+      if (!res.ok) throw new Error(json?.message ?? `HTTP ${res.status}`);
+
+      const raw = extractList(json);
+      setCorpRevisions(raw.map((r: any) => ({
+        id:                String(r.id ?? r.revisionId ?? Math.random()),
+        fdhPercentage:     r.fdhPercentage     ?? r.fdhAllocation   ?? 0,
+        partnerPercentage: r.partnerPercentage ?? r.endUserDiscount  ?? 0,
+        effectiveFrom:     r.effectiveFrom     ?? "",
+        notes:             r.notes             ?? null,
+        isCurrent:         r.isCurrent         ?? false,
+      })));
+    } catch (e: any) {
+      setCorpRevError(e?.message ?? "Could not load revision history");
+      setCorpRevisions([]);
+    } finally {
+      setCorpRevLoading(false);
     }
   }, []);
 
@@ -353,6 +391,9 @@ export default function DiscountsScreen() {
       if (!res.ok) throw new Error(await readErr(res));
       setModalOpen(false);
       fetchGeneralRule();
+      // Return to revisions list to show the new entry
+      setRevModalType("general");
+      setRevModalOpen(true);
     } catch (e: any) {
       Alert.alert("Error", e?.message ?? "Save failed");
     } finally {
@@ -385,8 +426,11 @@ export default function DiscountsScreen() {
       );
       if (!res.ok) throw new Error(await readErr(res));
       setModalOpen(false);
-      setSelectedCorp(null);
       fetchCorporate(1, corpSearch);
+      // Refresh + return to that corporate's revisions list
+      fetchCorpRevisions(selectedCorp.corporateOrgFhirId);
+      setRevModalType("corporate");
+      setRevModalOpen(true);
     } catch (e: any) {
       Alert.alert("Error", e?.message ?? "Save failed");
     } finally {
@@ -448,13 +492,27 @@ export default function DiscountsScreen() {
     return savePartnerAllocation();
   };
 
-  // ── Open modals ────────────────────────────────────────────────────────────
+  // ── Open Revisions modal (Step 1) ───────────────────────────────────────────
+  const openGeneralRevisions = () => {
+    setRevModalType("general");
+    setRevModalOpen(true);
+  };
+
+  const openCorporateRevisions = (c: CorporateAllocation) => {
+    setSelectedCorp(c);
+    setRevModalType("corporate");
+    setRevModalOpen(true);
+    fetchCorpRevisions(c.corporateOrgFhirId);
+  };
+
+  // ── Open Add/Edit form modal (Step 2 — from inside Revisions modal) ────────
   const openGeneralModal = () => {
     setFormFdh(String(generalRule?.fdhPercentage     ?? 100));
     setFormPartner(String(generalRule?.partnerPercentage ?? 0));
     setFormDate("");
     setFormNotes(generalRule?.notes ?? "");
     setModalType("general");
+    setRevModalOpen(false);
     setModalOpen(true);
   };
 
@@ -465,6 +523,7 @@ export default function DiscountsScreen() {
     setFormDate("");
     setFormNotes("");
     setModalType("corporate");
+    setRevModalOpen(false);
     setModalOpen(true);
   };
 
@@ -534,6 +593,14 @@ export default function DiscountsScreen() {
   const corpHasMore  = allCorporate.length < corpTotal;
   const partHasMore  = allPartners.length < partTotal;
 
+  // Which revision list + loading/error state is active in the Revisions modal
+  const activeRevisions  = revModalType === "general" ? revisions     : corpRevisions;
+  const activeRevLoading = revModalType === "general" ? grLoading     : corpRevLoading;
+  const activeRevError   = revModalType === "general" ? grError       : corpRevError;
+  const activeRevTitle   = revModalType === "general"
+    ? "Revisions: General Rule"
+    : `Revisions: ${selectedCorp?.companyName ?? "Corporate"}`;
+
   // ─── RENDER ────────────────────────────────────────────────────────────────
   return (
     <SafeAreaProvider>
@@ -598,9 +665,8 @@ export default function DiscountsScreen() {
               </View>
               <TouchableOpacity
                 style={[s.actionBtn, { backgroundColor: PRI }]}
-                onPress={openGeneralModal}
+                onPress={openGeneralRevisions}
               >
-                <Ionicons name="pencil-outline" size={13} color="#fff" />
                 <Text style={s.actionBtnTxt}>Edit</Text>
               </TouchableOpacity>
             </View>
@@ -670,7 +736,11 @@ export default function DiscountsScreen() {
 
                 {/* ── Revision History ── */}
                 {revisions.length > 0 && (
-                  <View style={[s.listCard, { marginTop: 4 }]}>
+                  <TouchableOpacity
+                    style={[s.listCard, { marginTop: 4 }]}
+                    activeOpacity={0.7}
+                    onPress={openGeneralRevisions}
+                  >
                     <View style={[s.listSectionHead, { borderBottomColor: BORDER }]}>
                       <Ionicons name="time-outline" size={14} color={MUTED} />
                       <Text style={[s.listSectionTitle, { color: MUTED }]}>Revision History</Text>
@@ -696,7 +766,7 @@ export default function DiscountsScreen() {
                         )}
                       </View>
                     ))}
-                  </View>
+                  </TouchableOpacity>
                 )}
               </>
             )}
@@ -721,8 +791,6 @@ export default function DiscountsScreen() {
                 style={[s.actionBtn, { backgroundColor: isDark ? "#1E293B" : "#F1F5F9" }]}
                 onPress={() => fetchCorporate(1, corpSearch)}
               >
-                <Ionicons name="refresh-outline" size={13} color={PRI} />
-                <Text style={[s.actionBtnTxt, { color: PRI }]}>Refresh</Text>
               </TouchableOpacity>
             </View>
 
@@ -732,7 +800,7 @@ export default function DiscountsScreen() {
                 setCorpSearch(v);
                 if (!v) fetchCorporate(1, "");
               }}
-              placeholder="Search corporate partner…"
+              placeholder="Search corporate partner"
             />
 
             {corpLoading && allCorporate.length === 0 ? (
@@ -794,11 +862,11 @@ export default function DiscountsScreen() {
                             </View>
                           )}
                           <TouchableOpacity
-                            style={[s.corpEditBtn, { backgroundColor: PRI }]}
-                            onPress={() => openCorporateModal(c)}
+                            style={[s.corpEditBtnTxt, { backgroundColor: PRI }]}
+                            onPress={() => openCorporateRevisions(c)}
                             hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
                           >
-                            <Ionicons name="pencil" size={13} color="#fff" />
+                            <Text style={s.corpEditBtnLabel}>Edit</Text>
                           </TouchableOpacity>
                         </View>
 
@@ -994,7 +1062,108 @@ export default function DiscountsScreen() {
         </ScrollView>
 
         {/* ══════════════════════════════════════════════════════════════════
-            Modal — shared for general / corporate / partner
+            Modal — Step 1: Revisions list (General or Corporate)
+            Tapping "+ Add New Entry" opens the Edit/Add form modal (Step 2)
+        ══════════════════════════════════════════════════════════════════ */}
+        <Modal
+          visible={revModalOpen}
+          transparent
+          animationType="fade"
+          onRequestClose={() => setRevModalOpen(false)}
+        >
+          <View style={s.overlay}>
+            <View style={[s.mCard, { maxHeight: "85%" }]}>
+              {/* Header */}
+              <View style={[s.revTop, { borderBottomColor: BORDER }]}>
+                <Text style={s.revTitle} numberOfLines={1}>{activeRevTitle}</Text>
+                <TouchableOpacity
+                  onPress={() => setRevModalOpen(false)}
+                  hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                >
+                  <Ionicons name="close" size={20} color={MUTED} />
+                </TouchableOpacity>
+              </View>
+
+              {activeRevLoading ? (
+                <View style={s.centered}><ActivityIndicator color={PRI} size="large" /></View>
+              ) : activeRevError ? (
+                <View style={{ padding: 14 }}>
+                  <ErrorCard
+                    msg={activeRevError}
+                    onRetry={() =>
+                      revModalType === "general"
+                        ? fetchGeneralRule()
+                        : selectedCorp && fetchCorpRevisions(selectedCorp.corporateOrgFhirId)
+                    }
+                  />
+                </View>
+              ) : activeRevisions.length === 0 ? (
+                <View style={{ padding: 14 }}>
+                  <EmptyState
+                    icon="time-outline"
+                    title="No Revisions Yet"
+                    desc="Tap Add New Entry below to create the first rule."
+                  />
+                </View>
+              ) : (
+                <ScrollView style={{ maxHeight: 380 }}>
+                  {/* Table header */}
+                  <View style={[s.revHeadRow, { borderBottomColor: BORDER }]}>
+                    <Text style={[s.revHeadTxt, { flex: 0.5 }]}>REV</Text>
+                    <Text style={[s.revHeadTxt, { flex: 1.6 }]}>EFFECTIVE</Text>
+                    <Text style={[s.revHeadTxt, { flex: 1.4, textAlign: "right" }]}>FDH / PTR</Text>
+                  </View>
+                  {activeRevisions.map((rev, i) => (
+                    <View
+                      key={rev.id}
+                      style={[
+                        s.revRow,
+                        i < activeRevisions.length - 1 && s.listRowBorder,
+                        { borderBottomColor: BORDER },
+                      ]}
+                    >
+                      <Text
+                        style={[s.revCellTxt, { flex: 0.5, color: TEXT, fontWeight: "700" }]}
+                        numberOfLines={1}
+                      >
+                        {activeRevisions.length - i}
+                      </Text>
+                      <Text
+                        style={[s.revCellTxt, { flex: 1.6, color: TEXT }]}
+                        numberOfLines={1}
+                      >
+                        {fmtDate(rev.effectiveFrom)}
+                      </Text>
+                      <Text
+                        style={[s.revCellTxt, { flex: 1.4, color: TEXT, textAlign: "right" }]}
+                        numberOfLines={1}
+                      >
+                        {fmt(rev.fdhPercentage)} / {fmt(rev.partnerPercentage)}
+                      </Text>
+                    </View>
+                  ))}
+                </ScrollView>
+              )}
+
+              {/* Footer: Add New Entry → opens edit form */}
+              <View style={{ padding: 12 }}>
+                <TouchableOpacity
+                  style={[s.mBtn, { backgroundColor: PRI }]}
+                  onPress={() =>
+                    revModalType === "general"
+                      ? openGeneralModal()
+                      : selectedCorp && openCorporateModal(selectedCorp)
+                  }
+                >
+                  <Text style={[s.mBtnTxt, { color: "#fff" }]}>Add New Entry</Text>
+                </TouchableOpacity>
+              </View>
+            </View>
+          </View>
+        </Modal>
+
+        {/* ══════════════════════════════════════════════════════════════════
+            Modal — Step 2: Add/Edit form — shared for general / corporate / partner
         ══════════════════════════════════════════════════════════════════ */}
         <Modal
           visible={modalOpen}
@@ -1006,22 +1175,24 @@ export default function DiscountsScreen() {
             <View style={s.mCard}>
               {/* Modal header */}
               <View style={s.mTop}>
-                <View style={[s.mIconWrap, { backgroundColor: PRI + "18" }]}>
-                  <Ionicons
-                    name={
-                      modalType === "general"   ? "options-outline"      :
-                      modalType === "corporate" ? "business-outline"     :
-                      "person-add-outline"
-                    }
-                    size={22} color={PRI}
-                  />
-                </View>
+                {modalType !== "partner" && (
+                  <TouchableOpacity
+                    style={s.mBackBtn}
+                    hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                    onPress={() => {
+                      setModalOpen(false);
+                      setRevModalOpen(true);
+                    }}
+                  >
+                    <Ionicons name="arrow-back" size={18} color={MUTED} />
+                  </TouchableOpacity>
+                )}
                 <View style={{ flex: 1 }}>
                   <Text style={s.mTitle}>
                     {modalType === "general"
-                      ? "Edit General Rule"
+                      ? "Add New Entry"
                       : modalType === "corporate"
-                      ? `Edit: ${selectedCorp?.companyName ?? "Corporate"}`
+                      ? `Add New Entry: ${selectedCorp?.companyName ?? "Corporate"}`
                       : "Add Partnership Allocation"}
                   </Text>
                   <Text style={s.mSubtitle}>
@@ -1062,13 +1233,26 @@ export default function DiscountsScreen() {
                   </View>
                 )}
 
+                {/* Effective from */}
+                <View>
+                  <Text style={s.fLabel}>Effective Date</Text>
+                  <TextInput
+                    style={s.fInput}
+                    placeholder="mm/dd/yyyy"
+                    placeholderTextColor={MUTED}
+                    value={formDate}
+                    onChangeText={setFormDate}
+                    autoCapitalize="none"
+                  />
+                </View>
+
                 {/* Percentages */}
                 <View style={{ flexDirection: "row", gap: 12 }}>
                   <View style={{ flex: 1 }}>
-                    <Text style={s.fLabel}>FDH Allocation (%)</Text>
+                    <Text style={s.fLabel}>FDH %</Text>
                     <TextInput
                       style={s.fInput}
-                      placeholder="0–100"
+                      placeholder="75"
                       placeholderTextColor={MUTED}
                       value={formFdh}
                       onChangeText={setFormFdh}
@@ -1076,29 +1260,16 @@ export default function DiscountsScreen() {
                     />
                   </View>
                   <View style={{ flex: 1 }}>
-                    <Text style={s.fLabel}>Partner Percentage (%)</Text>
+                    <Text style={s.fLabel}>Partner %</Text>
                     <TextInput
                       style={s.fInput}
-                      placeholder="0–100"
+                      placeholder="25"
                       placeholderTextColor={MUTED}
                       value={formPartner}
                       onChangeText={setFormPartner}
                       keyboardType="numeric"
                     />
                   </View>
-                </View>
-
-                {/* Effective from */}
-                <View>
-                  <Text style={s.fLabel}>Effective From (ISO date, optional)</Text>
-                  <TextInput
-                    style={s.fInput}
-                    placeholder={`e.g. ${new Date().toISOString().split("T")[0]}`}
-                    placeholderTextColor={MUTED}
-                    value={formDate}
-                    onChangeText={setFormDate}
-                    autoCapitalize="none"
-                  />
                 </View>
 
                 {/* Notes */}
@@ -1129,7 +1300,7 @@ export default function DiscountsScreen() {
                   >
                     {modalLoading
                       ? <ActivityIndicator color="#fff" size="small" />
-                      : <Text style={[s.mBtnTxt, { color: "#fff" }]}>Save Changes</Text>}
+                      : <Text style={[s.mBtnTxt, { color: "#fff" }]}>Save Entry</Text>}
                   </TouchableOpacity>
                 </View>
               </View>
@@ -1235,6 +1406,8 @@ function styles(colors: any, isDark: boolean) {
     corpAvatarTxt:      { fontSize: 13, fontWeight: "800" },
     corpCardName:       { fontSize: 14, fontWeight: "700" },
     corpEditBtn:        { width: 30, height: 30, borderRadius: 8, alignItems: "center", justifyContent: "center", flexShrink: 0 },
+    corpEditBtnTxt:     { borderRadius: 8, paddingHorizontal: 12, paddingVertical: 7, alignItems: "center", justifyContent: "center", flexShrink: 0 },
+    corpEditBtnLabel:   { fontSize: 11, fontWeight: "700", color: "#fff" },
     corpDivider:        { height: 1 },
     corpMeta:           { flexDirection: "row" },
     corpMetaCell:       { flex: 1, paddingVertical: 10, paddingHorizontal: 12, alignItems: "flex-start" },
@@ -1259,10 +1432,19 @@ function styles(colors: any, isDark: boolean) {
     emptyTitle:   { fontSize: 15, fontWeight: "700", color: TEXT },
     emptyDesc:    { fontSize: 13, color: MUTED, textAlign: "center" },
 
-    // Modal
-    overlay:  { flex: 1, backgroundColor: "rgba(0,0,0,0.55)", alignItems: "center", justifyContent: "center", padding: 20 },
+    // Revisions modal (Step 1)
+    revTop:       { flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 14, paddingVertical: 12, borderBottomWidth: 1 },
+    revTitle:     { fontSize: 15, fontWeight: "800", color: TEXT, flex: 1, marginRight: 10 },
+    revHeadRow:   { flexDirection: "row", paddingHorizontal: 14, paddingVertical: 8, borderBottomWidth: 1 },
+    revHeadTxt:   { fontSize: 9, fontWeight: "700", color: MUTED, textTransform: "uppercase", letterSpacing: 0.3 },
+    revRow:       { flexDirection: "row", paddingHorizontal: 14, paddingVertical: 10 },
+    revCellTxt:   { fontSize: 12 },
+
+    // Modal (Step 2 — Add/Edit form)
+    overlay:  { flex: 1, backgroundColor: "rgba(0,0,0,0.55)", alignItems: "center", justifyContent: "center", padding: 12 },
     mCard:    { width: "100%", backgroundColor: CARD, borderRadius: 20, overflow: "hidden" },
     mTop:     { flexDirection: "row", alignItems: "flex-start", gap: 12, padding: 20, paddingBottom: 16 },
+    mBackBtn: { width: 32, height: 32, borderRadius: 9, alignItems: "center", justifyContent: "center", flexShrink: 0, marginTop: 2 },
     mIconWrap: { width: 44, height: 44, borderRadius: 12, alignItems: "center", justifyContent: "center", flexShrink: 0 },
     mTitle:   { fontSize: 15, fontWeight: "800", color: TEXT, marginBottom: 2 },
     mSubtitle: { fontSize: 11, color: MUTED },

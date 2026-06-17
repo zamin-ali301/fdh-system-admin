@@ -10,8 +10,8 @@
 //
 // Auth: Bearer token from AsyncStorage "fdh_access_token"
 
-import Ionicons from "react-native-vector-icons/Ionicons";
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import { useNavigation } from "@react-navigation/native";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
@@ -19,16 +19,15 @@ import {
   Animated,
   FlatList,
   Modal,
-  Platform,
   SafeAreaView,
   ScrollView,
   StyleSheet,
   Text,
   TextInput,
   TouchableOpacity,
-  View,
+  View
 } from "react-native";
-import { useNavigation } from "@react-navigation/native";
+import Ionicons from "react-native-vector-icons/Ionicons";
 import { Colors, useThemeLanguage } from "../../context/LangContext";
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -436,7 +435,7 @@ export default function CoverLettersScreen() {
     e.status.toLowerCase().includes("pending") || e.status.toLowerCase().includes("requested")
   ).length;
 
-  // ── Card renderer ──────────────────────────────────────────────────────────
+  // ── Card renderer (simplified: name/created row + status/amount row only) ──
   const renderCard = ({ item }: { item: CoverEntry }) => {
     const initials = getInitials(item.patientName);
     const bgColor  = avatarColor(item.patientName);
@@ -448,7 +447,7 @@ export default function CoverLettersScreen() {
         onPress={() => { setSelected(item); setDetailVisible(true); }}
         activeOpacity={0.75}
       >
-        {/* ── Top row: avatar + name/date + action buttons ── */}
+        {/* ── Line 1: avatar + name/date ── */}
         <View style={s.cardTopRow}>
           <View style={[s.avatar, { backgroundColor: bgColor }]}>
             <Text style={s.avatarText}>{initials}</Text>
@@ -462,60 +461,12 @@ export default function CoverLettersScreen() {
               Created: {item.createdDate}
             </Text>
           </View>
-
-          <View style={s.cardActions}>
-            <TouchableOpacity
-              style={s.editBtn}
-              onPress={() => { setSelected(item); setDetailVisible(true); }}
-              activeOpacity={0.8}
-            >
-              <Ionicons name="pencil" size={15} color="#fff" />
-            </TouchableOpacity>
-            <TouchableOpacity
-              style={s.deleteBtn}
-              onPress={() =>
-                Alert.alert("Delete", `Remove cover letter for ${item.patientName}?`, [
-                  { text: "Cancel", style: "cancel" },
-                  { text: "Delete", style: "destructive" },
-                ])
-              }
-              activeOpacity={0.8}
-            >
-              <Ionicons name="trash" size={15} color="#fff" />
-            </TouchableOpacity>
-          </View>
         </View>
 
         {/* ── Divider ── */}
         <View style={[s.cardDivider, { backgroundColor: colors.border }]} />
 
-        {/* ── Employee row ── */}
-        <View style={s.cardMetaRow}>
-          <Ionicons name="person-outline" size={13} color={colors.textMuted} style={s.metaIcon} />
-          <Text style={[s.metaLabel, { color: colors.textMuted }]}>Employee</Text>
-          <View style={[s.chip, { backgroundColor: colors.primaryLight ?? "#EBF3FF" }]}>
-            <Text style={[s.chipText, { color: colors.primary ?? "#1A56A4" }]} numberOfLines={1}>
-              {item.employee}
-            </Text>
-          </View>
-        </View>
-
-        {/* ── Divider ── */}
-        <View style={[s.cardDivider, { backgroundColor: colors.border }]} />
-
-        {/* ── Hospital row ── */}
-        <View style={s.cardMetaRow}>
-          <Ionicons name="business-outline" size={13} color={colors.textMuted} style={s.metaIcon} />
-          <Text style={[s.metaLabel, { color: colors.textMuted }]}>Hospital</Text>
-          <Text style={[s.metaValue, { color: colors.text }]} numberOfLines={1}>
-            {item.hospital}
-          </Text>
-        </View>
-
-        {/* ── Divider ── */}
-        <View style={[s.cardDivider, { backgroundColor: colors.border }]} />
-
-        {/* ── Status + amounts row ── */}
+        {/* ── Line 2: status + amount ── */}
         <View style={s.cardFooterRow}>
           <View style={[s.statusChip, {
             backgroundColor: sColor + "15",
@@ -540,7 +491,7 @@ export default function CoverLettersScreen() {
   return (
     <SafeAreaView style={s.container}>
 
-      {/* ── Header ─────────────────────────────────────────────────────────── */}
+      {/* ── Header (New Letter button removed) ───────────────────────────── */}
       <View style={s.header}>
         <TouchableOpacity style={s.iconBtn} onPress={() => navigation.goBack()}>
           <Ionicons name="arrow-back" size={20} color={colors.primary} />
@@ -551,14 +502,6 @@ export default function CoverLettersScreen() {
             Settlements issued to your corporate account
           </Text>
         </View>
-        <TouchableOpacity
-          style={[s.newGroupBtn, { backgroundColor: colors.primary }]}
-          onPress={() => {/* navigate to create */ }}
-          activeOpacity={0.85}
-        >
-          <Ionicons name="add" size={16} color="#fff" />
-          <Text style={s.newGroupText}>New Letter</Text>
-        </TouchableOpacity>
       </View>
 
       {/* ── Summary strip ──────────────────────────────────────────────────── */}
@@ -583,7 +526,7 @@ export default function CoverLettersScreen() {
           <Ionicons name="search-outline" size={14} color={colors.textMuted} />
           <TextInput
             style={s.searchInput}
-            placeholder="Search patient, CNIC, GOP, folio, company…"
+            placeholder="Search patient"
             placeholderTextColor={colors.placeholder}
             value={searchText}
             onChangeText={(t) => { setSearchText(t); setCurrentPage(1); }}
@@ -749,7 +692,7 @@ export default function CoverLettersScreen() {
         </Animated.View>
       )}
 
-      {/* ── Detail Modal ────────────────────────────────────────────────────── */}
+      {/* ── Detail Modal (edit/delete actions + all other fields live here) ── */}
       <Modal
         visible={detailVisible}
         animationType="slide"
@@ -759,9 +702,31 @@ export default function CoverLettersScreen() {
         <View style={dm.backdrop}>
           <View style={[dm.sheet, { backgroundColor: colors.card ?? colors.surface ?? "#fff" }]}>
             <View style={[dm.handle, { backgroundColor: colors.border }]} />
-            <TouchableOpacity style={dm.closeBtn} onPress={() => setDetailVisible(false)}>
-              <Ionicons name="close" size={22} color={colors.text} />
-            </TouchableOpacity>
+            <View style={dm.topActionsRow}>
+              <TouchableOpacity
+                style={dm.editBtn}
+                onPress={() => { /* navigate to edit */ }}
+                activeOpacity={0.85}
+              >
+                <Ionicons name="pencil" size={15} color="#fff" />
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={dm.deleteBtn}
+                onPress={() => {
+                  if (!selected) return;
+                  Alert.alert("Delete", `Remove cover letter for ${selected.patientName}?`, [
+                    { text: "Cancel", style: "cancel" },
+                    { text: "Delete", style: "destructive", onPress: () => setDetailVisible(false) },
+                  ]);
+                }}
+                activeOpacity={0.85}
+              >
+                <Ionicons name="trash" size={15} color="#fff" />
+              </TouchableOpacity>
+              <TouchableOpacity style={dm.closeBtn} onPress={() => setDetailVisible(false)}>
+                <Ionicons name="close" size={22} color={colors.text} />
+              </TouchableOpacity>
+            </View>
 
             {selected && (
               <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: 32 }}>
@@ -831,24 +796,17 @@ function makeStyles(colors: Colors) {
       flexDirection: "row", alignItems: "center", gap: 12,
       paddingHorizontal: 16,
       paddingVertical: 12,
-      paddingTop: Platform.OS === "android" ? 44 : 12,
       backgroundColor: colors.topBar ?? colors.surface,
       borderBottomWidth: 1, borderBottomColor: colors.border,
     },
     iconBtn: {
       width: 36, height: 36, borderRadius: 8,
-      borderWidth: 1, borderColor: colors.border,
+      borderWidth: 0.5, borderColor: colors.border,
       backgroundColor: colors.primaryLight ?? colors.surface,
       alignItems: "center", justifyContent: "center",
     },
     headerTitle:    { fontSize: 16, fontWeight: "700", color: colors.text },
     headerSubtitle: { fontSize: 11, color: colors.textMuted, marginTop: 1 },
-    newGroupBtn: {
-      flexDirection: "row", alignItems: "center", gap: 5,
-      paddingHorizontal: 14, paddingVertical: 9,
-      borderRadius: 10,
-    },
-    newGroupText: { fontSize: 13, fontWeight: "700", color: "#fff" },
 
     // Summary
     summaryRow: {
@@ -926,37 +884,12 @@ function makeStyles(colors: Colors) {
     cardTitleBlock: { flex: 1 },
     cardName: { fontSize: 15, fontWeight: "700" },
     cardCreated: { fontSize: 11, marginTop: 2 },
-    cardActions: { flexDirection: "row", gap: 8 },
-    editBtn: {
-      width: 34, height: 34, borderRadius: 8,
-      backgroundColor: "#1A56A4",
-      alignItems: "center", justifyContent: "center",
-    },
-    deleteBtn: {
-      width: 34, height: 34, borderRadius: 8,
-      backgroundColor: "#DC2626",
-      alignItems: "center", justifyContent: "center",
-    },
 
     cardDivider: { height: StyleSheet.hairlineWidth, marginHorizontal: 0 },
 
-    cardMetaRow: {
-      flexDirection: "row", alignItems: "center",
-      paddingHorizontal: 14, paddingVertical: 10, gap: 6,
-    },
-    metaIcon: { marginRight: 2 },
-    metaLabel: { fontSize: 13, width: 72 },
-    metaValue: { flex: 1, fontSize: 13, fontWeight: "500" },
-
-    chip: {
-      borderRadius: 20, paddingHorizontal: 10, paddingVertical: 3,
-      flexShrink: 1,
-    },
-    chipText: { fontSize: 12, fontWeight: "600" },
-
     cardFooterRow: {
       flexDirection: "row", alignItems: "center", justifyContent: "space-between",
-      paddingHorizontal: 14, paddingVertical: 10,
+      paddingHorizontal: 14, paddingVertical: 12,
     },
     statusChip: {
       flexDirection: "row", alignItems: "center", gap: 5,
@@ -1026,7 +959,20 @@ const dm = StyleSheet.create({
   backdrop:    { flex: 1, backgroundColor: "rgba(0,0,0,0.45)", justifyContent: "flex-end" },
   sheet:       { borderTopLeftRadius: 24, borderTopRightRadius: 24, padding: 20, maxHeight: "92%" },
   handle:      { width: 40, height: 4, borderRadius: 2, alignSelf: "center", marginBottom: 14 },
-  closeBtn:    { alignSelf: "flex-end", marginBottom: 4 },
+  topActionsRow: {
+    flexDirection: "row", justifyContent: "flex-end", alignItems: "center", gap: 8, marginBottom: 4,
+  },
+  editBtn: {
+    width: 32, height: 32, borderRadius: 8,
+    backgroundColor: "#1A56A4",
+    alignItems: "center", justifyContent: "center",
+  },
+  deleteBtn: {
+    width: 32, height: 32, borderRadius: 8,
+    backgroundColor: "#DC2626",
+    alignItems: "center", justifyContent: "center",
+  },
+  closeBtn:    { marginLeft: 4 },
   statusRow:   {
     flexDirection: "row", alignItems: "center", gap: 8,
     borderRadius: 10, paddingHorizontal: 14, paddingVertical: 10, marginBottom: 16,

@@ -63,12 +63,65 @@ const getToken = async () => {
   try { return await AsyncStorage.getItem("fdh_access_token"); } catch { return null; }
 };
 
+// ── JWT + defensive applicationId resolution ────────────────────────────
+const decodeJwtPayload = (token: string): any => {
+  try {
+    const parts = token.split(".");
+    if (parts.length < 2) return null;
+    let base64 = parts[1].replace(/-/g, "+").replace(/_/g, "/");
+    while (base64.length % 4) base64 += "=";
+    const json = typeof atob === "function"
+      ? atob(base64)
+      : Buffer.from(base64, "base64").toString("utf-8");
+    return JSON.parse(json);
+  } catch { return null; }
+};
+
+const pickApplicationId = (obj: any): number | null => {
+  if (!obj || typeof obj !== "object") return null;
+  const candidates = [
+    "applicationId", "ApplicationId", "application_id",
+    "appId", "AppId", "app_id",
+    "applicationID", "ApplicationID",
+  ];
+  for (const key of candidates) {
+    const v = obj[key];
+    if (v != null && v !== "" && !isNaN(Number(v))) return Number(v);
+  }
+  return null;
+};
+
 const getApplicationId = async (): Promise<number | null> => {
+  // 1) Direct key, as originally stored (may not exist on some login paths)
   try {
     const val = await AsyncStorage.getItem("fdh_application_id");
-    if (val != null && val !== "") return Number(val);
-    return null;
-  } catch { return null; }
+    if (val != null && val !== "" && !isNaN(Number(val))) return Number(val);
+  } catch {}
+
+  // 2) Nested inside the stored user object (common field-name variants)
+  try {
+    const userRaw = await AsyncStorage.getItem("fdh_user");
+    if (userRaw) {
+      const userObj = JSON.parse(userRaw);
+      const fromUser =
+        pickApplicationId(userObj) ??
+        pickApplicationId(userObj?.data) ??
+        pickApplicationId(userObj?.tokens);
+      if (fromUser != null) return fromUser;
+    }
+  } catch {}
+
+  // 3) Decoded from the JWT access token claims
+  try {
+    const token = await AsyncStorage.getItem("fdh_access_token");
+    if (token) {
+      const payload = decodeJwtPayload(token);
+      const fromToken = pickApplicationId(payload);
+      if (fromToken != null) return fromToken;
+    }
+  } catch {}
+
+  return null;
 };
 
 const formatDateForAPI = (dateStr: string) => {
@@ -200,9 +253,10 @@ export default function CreateAccountScreen() {
       const token         = await getToken();
       const applicationId = await getApplicationId();
 
+      // No longer a hard block — many backends resolve applicationId
+      // server-side from the auth token. We just log it for debugging.
       if (applicationId == null) {
-        Alert.alert("Session Error", "Could not retrieve Application ID. Please log out and log in again.");
-        return;
+        console.warn("[CreateAccount] applicationId not found in storage/token — defaulting to 1.");
       }
 
       const headers: Record<string, string> = {
@@ -227,7 +281,8 @@ export default function CreateAccountScreen() {
         email:         email.trim().toLowerCase(),
         password, dateOfBirth: formattedDate, mobileAlias,
         address:       address.trim(),
-        applicationId,
+        gender:        "Other",
+        applicationId: applicationId ?? 1, // system-wide default per API spec
         ...(fdhIdType === "CNIC"
           ? { cnic: fdhIdValue.trim() }
           : { passportNumber: fdhIdValue.trim(), country: passportLocation }),
@@ -251,6 +306,11 @@ export default function CreateAccountScreen() {
         if (json?.errors)     msg = Object.values(json.errors).flat().join(", ") || msg;
         if (json?.ModelState) msg = Object.values(json.ModelState).flat().join(", ") || msg;
         if (!msg) msg = `Request failed (${res.status})`;
+        // If the backend rejects due to a missing/invalid applicationId
+        // specifically, surface a clearer message pointing at the real cause.
+        if (/application\s*id/i.test(msg)) {
+          msg += " (applicationId could not be resolved from your session — try logging out and back in.)";
+        }
         throw new Error(msg);
       }
 

@@ -1,6 +1,8 @@
 // app/system-admin/reports/financial.tsx
 import Ionicons from "react-native-vector-icons/Ionicons";
 
+import { useNavigation } from "@react-navigation/native";
+import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import React, { useEffect, useMemo, useState } from "react";
 import {
   Alert,
@@ -16,8 +18,6 @@ import {
 } from "react-native";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import { useLang } from "../../../context/LangContext";
-import { useNavigation } from "@react-navigation/native";
-import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import type { RootStackParamList } from "../../../navigation/types";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -665,7 +665,7 @@ export default function FinancialReportsScreen() {
           </TouchableOpacity>
           <View style={{ flex: 1 }}>
             <Text style={[s.headerTitle, { color: TEXT }]}>Financial Reports</Text>
-            <Text style={[s.headerSub,   { color: MUTED }]}>GOP claims, settlements & corporate spend</Text>
+            <Text style={[s.headerSub,   { color: MUTED }]}>GOP claims, settlements & corporate</Text>
           </View>
           <TouchableOpacity
             style={[s.exportBtn, { backgroundColor: exporting ? PRIMARY + "80" : PRIMARY }]}

@@ -1,6 +1,7 @@
 // app/system-admin/delete-patient.tsx
-import Ionicons from "react-native-vector-icons/Ionicons";
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import { useNavigation } from "@react-navigation/native";
+import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator, Alert, Dimensions, FlatList, Modal,
@@ -8,9 +9,8 @@ import {
   TouchableOpacity, View,
 } from "react-native";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
+import Ionicons from "react-native-vector-icons/Ionicons";
 import { useLang } from "../../context/LangContext";
-import { useNavigation } from "@react-navigation/native";
-import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import type { RootStackParamList } from "../../navigation/types";
 
 const { width: SCREEN_W } = Dimensions.get("window");
@@ -87,24 +87,6 @@ const buildName = (u: any): string => {
   return u.displayName ?? u.DisplayName ?? u.userName ?? u.UserName ?? u.username ?? u.fdhId ?? u.FdhId ?? "—";
 };
 
-// ── Dedup helpers ─────────────────────────────────────────────────────────────
-const deduplicateActiveUsers = (users: ActiveUser[]): ActiveUser[] => {
-  const seen = new Set<string>();
-  return users.filter(u => {
-    const key = `${u.userId}__${u.username}__${u.role}`;
-    if (seen.has(key)) return false;
-    seen.add(key); return true;
-  });
-};
-const deduplicateSoftDeleted = (users: SoftDeleted[]): SoftDeleted[] => {
-  const seen = new Set<string>();
-  return users.filter(u => {
-    const key = `${u.userId}__${u.username}`;
-    if (seen.has(key)) return false;
-    seen.add(key); return true;
-  });
-};
-
 // ── Types ─────────────────────────────────────────────────────────────────────
 interface ActiveUser {
   userId: string; username: string; name: string;
@@ -128,6 +110,26 @@ interface PatientInfo {
   passport: string;
   country: string;
 }
+
+// ── Dedup helpers — keyed on the identifiers most likely to be unique.
+// The search endpoint sometimes returns the same user twice (one match on
+// name, one on fdhId), which is what produced duplicate FlatList keys. ──────
+const deduplicateActiveUsers = (users: ActiveUser[]): ActiveUser[] => {
+  const seen = new Set<string>();
+  return users.filter(u => {
+    const key = u.userId || u.username || u.email;
+    if (!key || seen.has(key)) return false;
+    seen.add(key); return true;
+  });
+};
+const deduplicateSoftDeleted = (users: SoftDeleted[]): SoftDeleted[] => {
+  const seen = new Set<string>();
+  return users.filter(u => {
+    const key = u.userId || u.username || u.email;
+    if (!key || seen.has(key)) return false;
+    seen.add(key); return true;
+  });
+};
 
 const PER_PAGE_OPTIONS = [10, 20, 50];
 type NavProp = NativeStackNavigationProp<RootStackParamList>;
@@ -176,7 +178,6 @@ export default function DeletePatientScreen() {
   const [perPage,       setPerPage]       = useState(20);
   const [totalCount,    setTotalCount]    = useState(0);
   const [showPPicker,   setShowPPicker]   = useState(false);
-  const [syncLoading,   setSyncLoading]   = useState(false);
   const [clientPaging,  setClientPaging]  = useState(false);
   const allActiveRef = useRef<ActiveUser[]>([]);
 
@@ -222,20 +223,44 @@ export default function DeletePatientScreen() {
     raw:      u,
   });
 
-  const fetchActive = useCallback(async () => {
+  // ── Active users fetch — now takes explicit args so callers (search input,
+  // per-page picker, pagination) can trigger it immediately on the same tick
+  // instead of relying on an effect racing another effect. ──────────────────
+  const fetchActive = useCallback(async (searchTerm: string, pageArg: number, perPageArg: number) => {
     try {
       setLoading(true); setError(null);
       const appId = await getApplicationId();
       let json: any;
-      if (search.trim()) {
-        const params = new URLSearchParams({ search: search.trim(), page: String(page), pageSize: String(perPage), pageNumber: String(page), applicationId: appId });
+      const trimmed = searchTerm.trim();
+
+      if (trimmed) {
+        // Send the same query text under every plausible field name the
+        // backend's search endpoint might validate against (it may require
+        // `username`/`userName` specifically rather than a generic `search`
+        // param), so the "username is required" error can't fire regardless
+        // of which key the API actually expects.
+        const params = new URLSearchParams({
+          search:        trimmed,
+          username:      trimmed,
+          userName:      trimmed,
+          name:          trimmed,
+          query:         trimmed,
+          page:          String(pageArg),
+          pageSize:      String(perPageArg),
+          pageNumber:    String(pageArg),
+          applicationId: appId,
+        });
         const res = await fetch(`${API_BASE}/api/v${API_VER}/SystemAdmin/users-list-search?${params}`, { headers: await authHeaders() });
         if (!res.ok) throw new Error(await readErr(res));
         json = await res.json();
       } else {
         const res = await fetch(`${API_BASE}/api/v${API_VER}/SystemAdmin/GetAllUsers`, {
           method: "POST", headers: await authHeaders(),
-          body: JSON.stringify({ page, pageNumber: page, pageIndex: page - 1, pageSize: perPage, recordsPerPage: perPage, limit: perPage, offset: (page - 1) * perPage, applicationId: Number(appId) }),
+          body: JSON.stringify({
+            page: pageArg, pageNumber: pageArg, pageIndex: pageArg - 1,
+            pageSize: perPageArg, recordsPerPage: perPageArg, limit: perPageArg,
+            offset: (pageArg - 1) * perPageArg, applicationId: Number(appId),
+          }),
         });
         if (!res.ok) throw new Error(await readErr(res));
         json = await res.json();
@@ -243,25 +268,35 @@ export default function DeletePatientScreen() {
       const raw = extractList(json);
       const total = extractTotal(json, raw.length);
       const mapped = deduplicateActiveUsers(raw.map(mapActive));
-      if (mapped.length > perPage || (total > 0 && mapped.length === total)) {
+      if (mapped.length > perPageArg || (total > 0 && mapped.length === total)) {
         setClientPaging(true); allActiveRef.current = mapped;
         setTotalCount(mapped.length);
-        const start = (page - 1) * perPage;
-        setRecords(mapped.slice(start, start + perPage));
+        const start = (pageArg - 1) * perPageArg;
+        setRecords(mapped.slice(start, start + perPageArg));
       } else {
         setClientPaging(false); setTotalCount(total || mapped.length); setRecords(mapped);
       }
     } catch (e: any) { setError(e?.message ?? "Failed to load"); }
     finally { setLoading(false); }
-  }, [search, page, perPage]);
+  }, []);
 
-  const fetchSoftDeleted = useCallback(async () => {
+  // ── Soft-deleted fetch — same explicit-args treatment ──────────────────────
+  const fetchSoftDeleted = useCallback(async (searchTerm: string, perPageArg: number) => {
     try {
       setSoftLoading(true); setSoftError(null);
       const appId = await getApplicationId();
       let json2: any;
-      if (search.trim()) {
-        const params2 = new URLSearchParams({ search: search.trim(), applicationId: appId });
+      const trimmed = searchTerm.trim();
+
+      if (trimmed) {
+        const params2 = new URLSearchParams({
+          search:        trimmed,
+          username:      trimmed,
+          userName:      trimmed,
+          name:          trimmed,
+          query:         trimmed,
+          applicationId: appId,
+        });
         const res2 = await fetch(`${API_BASE}/api/v${API_VER}/SystemAdmin/deleted-users-search?${params2}`, { headers: await authHeaders() });
         json2 = res2.ok ? await res2.json() : {};
       } else {
@@ -270,16 +305,16 @@ export default function DeletePatientScreen() {
       }
       const softRaw = extractList(json2);
       const softMapped = deduplicateSoftDeleted(softRaw.map(mapSoft));
-      if (softMapped.length > softPerPage) {
+      if (softMapped.length > perPageArg) {
         setSoftClientPaging(true); allSoftRef.current = softMapped;
         setSoftTotal(softMapped.length);
-        setSoftDeleted(softMapped.slice(0, softPerPage));
+        setSoftDeleted(softMapped.slice(0, perPageArg));
       } else {
         setSoftClientPaging(false); setSoftTotal(softMapped.length); setSoftDeleted(softMapped);
       }
     } catch (e: any) { setSoftError(e?.message ?? "Failed to load"); }
     finally { setSoftLoading(false); }
-  }, [search, softPage, softPerPage]);
+  }, []);
 
   const handleActivePageChange = useCallback((newPage: number) => {
     setPage(newPage);
@@ -287,8 +322,10 @@ export default function DeletePatientScreen() {
       const start = (newPage - 1) * perPage;
       setRecords(allActiveRef.current.slice(start, start + perPage));
       listRef.current?.scrollToOffset({ offset: 0, animated: true });
+    } else {
+      fetchActive(search, newPage, perPage);
     }
-  }, [clientPaging, perPage]);
+  }, [clientPaging, perPage, search, fetchActive]);
 
   const handleSoftPageChange = useCallback((newPage: number) => {
     setSoftPage(newPage);
@@ -297,12 +334,58 @@ export default function DeletePatientScreen() {
       setSoftDeleted(allSoftRef.current.slice(start, start + softPerPage));
       softListRef.current?.scrollToOffset({ offset: 0, animated: true });
     }
+    // soft-deleted list has no server-side paging path today, so nothing else to do
   }, [softClientPaging, softPerPage]);
 
-  useEffect(() => { setPage(1); allActiveRef.current = []; setClientPaging(false); }, [search, perPage]);
-  useEffect(() => { setSoftPage(1); allSoftRef.current = []; setSoftClientPaging(false); }, [search, softPerPage]);
-  useEffect(() => { if (clientPaging && allActiveRef.current.length > 0) return; fetchActive(); }, [fetchActive]);
-  useEffect(() => { if (softClientPaging && allSoftRef.current.length > 0) return; fetchSoftDeleted(); }, [fetchSoftDeleted]);
+  // ── Search input handler — resets both lists' paging synchronously and
+  // fetches both with page=1 immediately, instead of two separate effects
+  // racing the fetch effects on every keystroke. ─────────────────────────────
+  const handleSearchChange = useCallback((v: string) => {
+    setSearch(v);
+    setPage(1);
+    setSoftPage(1);
+    allActiveRef.current = [];
+    allSoftRef.current = [];
+    setClientPaging(false);
+    setSoftClientPaging(false);
+    fetchActive(v, 1, perPage);
+    fetchSoftDeleted(v, softPerPage);
+  }, [perPage, softPerPage, fetchActive, fetchSoftDeleted]);
+
+  const handleClearSearch = useCallback(() => {
+    setSearch("");
+    setPage(1);
+    setSoftPage(1);
+    allActiveRef.current = [];
+    allSoftRef.current = [];
+    setClientPaging(false);
+    setSoftClientPaging(false);
+    fetchActive("", 1, perPage);
+    fetchSoftDeleted("", softPerPage);
+  }, [perPage, softPerPage, fetchActive, fetchSoftDeleted]);
+
+  const handleActivePerPageChange = useCallback((opt: number) => {
+    setPerPage(opt);
+    setPage(1);
+    allActiveRef.current = [];
+    setClientPaging(false);
+    fetchActive(search, 1, opt);
+  }, [search, fetchActive]);
+
+  const handleSoftPerPageChange = useCallback((opt: number) => {
+    setSoftPerPage(opt);
+    setSoftPage(1);
+    allSoftRef.current = [];
+    setSoftClientPaging(false);
+    fetchSoftDeleted(search, opt);
+  }, [search, fetchSoftDeleted]);
+
+  // ── Initial load only ────────────────────────────────────────────────────
+  useEffect(() => {
+    fetchActive(search, page, perPage);
+    fetchSoftDeleted(search, softPerPage);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const totalPages     = Math.max(1, Math.ceil(totalCount / perPage));
   const softTotalPages = Math.max(1, Math.ceil(softTotal / softPerPage));
@@ -332,7 +415,8 @@ export default function DeletePatientScreen() {
       setConfirmOpen(false); setConfirmTarget(null);
       allActiveRef.current = []; allSoftRef.current = [];
       setClientPaging(false); setSoftClientPaging(false);
-      fetchActive(); fetchSoftDeleted();
+      fetchActive(search, page, perPage);
+      fetchSoftDeleted(search, softPerPage);
     } catch (e: any) { Alert.alert("Error", e?.message ?? "Delete failed"); }
     finally { setConfirmLoading(false); }
   };
@@ -349,7 +433,8 @@ export default function DeletePatientScreen() {
           if (!res.ok) throw new Error(await readErr(res));
           allActiveRef.current = []; allSoftRef.current = [];
           setClientPaging(false); setSoftClientPaging(false);
-          fetchActive(); fetchSoftDeleted();
+          fetchActive(search, page, perPage);
+          fetchSoftDeleted(search, softPerPage);
         } catch (e: any) { Alert.alert("Error", e?.message); }
       }},
     ]);
@@ -425,7 +510,6 @@ export default function DeletePatientScreen() {
           <View style={s.verBadge}>
             <Text style={s.verTxt}>{r.status}</Text>
           </View>
-          {/* ── CHANGED: icon-only delete button ── */}
           <TouchableOpacity
             style={s.deleteIconBtn}
             onPress={() => { setConfirmTarget(r); setConfirmOpen(true); }}
@@ -496,10 +580,10 @@ export default function DeletePatientScreen() {
               placeholder="Search by FDH ID or Name"
               placeholderTextColor={MUTED}
               value={search}
-              onChangeText={v => { setSearch(v); setPage(1); setSoftPage(1); }}
+              onChangeText={handleSearchChange}
             />
             {search.length > 0 && (
-              <TouchableOpacity onPress={() => { setSearch(""); setPage(1); setSoftPage(1); }}>
+              <TouchableOpacity onPress={handleClearSearch}>
                 <Ionicons name="close-circle" size={15} color={MUTED} />
               </TouchableOpacity>
             )}
@@ -552,7 +636,7 @@ export default function DeletePatientScreen() {
                 <Ionicons name="cloud-offline-outline" size={40} color="#EF4444" />
                 <Text style={[s.centerTxt, { color: "#EF4444" }]}>{error}</Text>
                 <TouchableOpacity style={[s.retryBtn, { backgroundColor: PRIMARY }]}
-                  onPress={() => { allActiveRef.current = []; setClientPaging(false); fetchActive(); }}>
+                  onPress={() => { allActiveRef.current = []; setClientPaging(false); fetchActive(search, page, perPage); }}>
                   <Text style={s.retryTxt}>Retry</Text>
                 </TouchableOpacity>
               </View>
@@ -560,7 +644,7 @@ export default function DeletePatientScreen() {
               <FlatList
                 ref={listRef}
                 data={records}
-                keyExtractor={r => r.userId || r.username || Math.random().toString()}
+                keyExtractor={(r, idx) => `${r.userId || r.username || r.email || "row"}-${idx}`}
                 renderItem={renderActiveRow}
                 showsVerticalScrollIndicator={false}
                 contentContainerStyle={s.listContent}
@@ -577,7 +661,7 @@ export default function DeletePatientScreen() {
                       ppOptions={PER_PAGE_OPTIONS} showPicker={showPPicker}
                       setShowPicker={setShowPPicker}
                       onPageChange={handleActivePageChange}
-                      onPerPageChange={v => { setPerPage(v); setPage(1); }}
+                      onPerPageChange={handleActivePerPageChange}
                     />
                   ) : null
                 }
@@ -597,7 +681,7 @@ export default function DeletePatientScreen() {
                 <Ionicons name="cloud-offline-outline" size={40} color="#EF4444" />
                 <Text style={[s.centerTxt, { color: "#EF4444" }]}>{softError}</Text>
                 <TouchableOpacity style={[s.retryBtn, { backgroundColor: "#9333EA" }]}
-                  onPress={() => { allSoftRef.current = []; setSoftClientPaging(false); fetchSoftDeleted(); }}>
+                  onPress={() => { allSoftRef.current = []; setSoftClientPaging(false); fetchSoftDeleted(search, softPerPage); }}>
                   <Text style={s.retryTxt}>Retry</Text>
                 </TouchableOpacity>
               </View>
@@ -605,7 +689,7 @@ export default function DeletePatientScreen() {
               <FlatList
                 ref={softListRef}
                 data={softDeleted}
-                keyExtractor={u => u.userId || u.username || Math.random().toString()}
+                keyExtractor={(u, idx) => `${u.userId || u.username || u.email || "row"}-${idx}`}
                 renderItem={renderSoftRow}
                 showsVerticalScrollIndicator={false}
                 contentContainerStyle={s.listContent}
@@ -624,7 +708,7 @@ export default function DeletePatientScreen() {
                       ppOptions={[10, 20, 50]} showPicker={showSoftPPicker}
                       setShowPicker={setShowSoftPPicker}
                       onPageChange={handleSoftPageChange}
-                      onPerPageChange={v => { setSoftPerPage(v); setSoftPage(1); }}
+                      onPerPageChange={handleSoftPerPageChange}
                     />
                   ) : null
                 }
@@ -758,7 +842,6 @@ function styles(colors: any, isDark: boolean) {
     verBadge:    { backgroundColor: "#D1FAE5", borderRadius: 5, paddingHorizontal: 8, paddingVertical: 3 },
     verTxt:      { fontSize: 11, fontWeight: "600", color: "#065F46" },
 
-    // ── CHANGED: icon-only delete button ──
     deleteIconBtn: {
       width: 32,
       height: 32,

@@ -23,7 +23,7 @@ export type RootStackParamList = {
   BlockUsers:          undefined;
   DeletePatient:       undefined;
   PermDelete:          undefined;
-  HospitalGroup:       undefined;
+  GroupDirectories:    undefined;
   AccessRights:        undefined;
   ManageFPin:          undefined;
   SendCoins:           undefined;
@@ -36,6 +36,8 @@ export type RootStackParamList = {
   FinancialReports:    undefined;
   SystemAdminProfile:  undefined;
   SystemAdminSettings: undefined;
+  FdhWallet: { corporateId: number } | undefined;
+  RolesAndRights: { roleId?: string; roleName?: string };
 
   // ── Corporate Admin ──────────────────────────────────────────────────────────
   Home:               undefined;

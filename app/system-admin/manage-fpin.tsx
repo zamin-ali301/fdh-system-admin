@@ -3,15 +3,15 @@ import Ionicons from "react-native-vector-icons/Ionicons";
 
 import AsyncStorage from "@react-native-async-storage/async-storage";
 
+import { useNavigation } from "@react-navigation/native";
+import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import React, { useState } from "react";
 import {
-    ActivityIndicator, Alert, ScrollView, StyleSheet,
-    Text, TextInput, TouchableOpacity, View,
+  ActivityIndicator, Alert, ScrollView, StyleSheet,
+  Text, TextInput, TouchableOpacity, View,
 } from "react-native";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import { useLang } from "../../context/LangContext";
-import { useNavigation } from "@react-navigation/native";
-import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import type { RootStackParamList } from "../../navigation/types";
 
 const API_BASE = "http://68.178.167.169/fdh";
@@ -103,13 +103,6 @@ export default function ManageFPinScreen() {
               </TouchableOpacity>
             </View>
 
-            {/* PIN dots */}
-            <View style={s.dotsRow}>
-              {[0,1,2,3].map(i => (
-                <View key={i} style={[s.dot, { backgroundColor: pin.length > i ? PRIMARY : (isDark ? "#334155" : "#E2E8F0") }]} />
-              ))}
-            </View>
-
             {/* Confirm F-Pin */}
             <Text style={[s.label, { color: TEXT, marginTop: 8 }]}>Confirm <Text style={{ color: "#EF4444" }}>*</Text></Text>
             <View style={[s.inputWrap, { backgroundColor: INPUT_BG, borderColor: BORDER }]}>
@@ -141,11 +134,11 @@ export default function ManageFPinScreen() {
 
             {/* Buttons */}
             <View style={[s.btnRow, { marginTop: 24 }]}>
-              <TouchableOpacity style={[s.resetBtn, { borderColor: BORDER }]} onPress={() => { setPin(""); setConfirm(""); }}>
-                <Text style={[s.resetTxt, { color: MUTED }]}>Clear</Text>
+              <TouchableOpacity style={[s.resetBtn, { borderColor: "#FCA5A5" }]} onPress={() => { setPin(""); setConfirm(""); }}>
+                <Text style={[s.resetTxt, { color: "#B91C1C" }]}>Clear</Text>
               </TouchableOpacity>
-              <TouchableOpacity style={[s.setBtn, { backgroundColor: PRIMARY, opacity: loading ? 0.7 : 1 }]} onPress={handleSetPin} disabled={loading}>
-                {loading ? <ActivityIndicator color="#fff" /> : <Text style={s.setBtnTxt}>Save PIN</Text>}
+              <TouchableOpacity style={[s.setBtn, { backgroundColor: "#E2F0FF", opacity: loading ? 0.7 : 1 }]} onPress={handleSetPin} disabled={loading}>
+                {loading ? <ActivityIndicator color="#00549A" /> : <Text style={s.setBtnTxt}>Save PIN</Text>}
               </TouchableOpacity>
             </View>
           </View>
@@ -170,13 +163,11 @@ function styles(colors: any, isDark: boolean) {
     inputWrap:   { flexDirection: "row", alignItems: "center", borderWidth: 1, borderRadius: 10, paddingHorizontal: 13 },
     pinInput:    { flex: 1, paddingVertical: 12, fontSize: 15, letterSpacing: 2 },
     eyeBtn:      { padding: 8 },
-    dotsRow:     { flexDirection: "row", justifyContent: "center", gap: 10, marginTop: 12, marginBottom: 4 },
-    dot:         { width: 10, height: 10, borderRadius: 5 },
     matchRow:    { flexDirection: "row", alignItems: "center", gap: 5, marginTop: 8 },
     btnRow:      { flexDirection: "row", gap: 12 },
-    resetBtn:    { flex: 1, borderWidth: 1.5, borderRadius: 10, paddingVertical: 13, alignItems: "center" },
+    resetBtn:    { flex: 1, borderWidth: 1.5, borderRadius: 10, paddingVertical: 13, alignItems: "center" , backgroundColor: "#FCA5A5" + "18"},
     resetTxt:    { fontWeight: "700", fontSize: 14 },
     setBtn:      { flex: 2, borderRadius: 10, paddingVertical: 13, alignItems: "center" },
-    setBtnTxt:   { color: "#ffffff", fontWeight: "700", fontSize: 14 },
+    setBtnTxt:   { color: "#00549A", backgroundColor: "#E2F0FF", fontWeight: "700", fontSize: 14 },
   });
 }

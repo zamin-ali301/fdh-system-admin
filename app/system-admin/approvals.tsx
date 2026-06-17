@@ -1,6 +1,7 @@
 // app/system-admin/approvals.tsx
-import Ionicons from "react-native-vector-icons/Ionicons";
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import { useNavigation } from "@react-navigation/native";
+import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
@@ -13,9 +14,8 @@ import {
   View,
 } from "react-native";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
+import Ionicons from "react-native-vector-icons/Ionicons";
 import { useLang } from "../../context/LangContext";
-import { useNavigation } from "@react-navigation/native";
-import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import type { RootStackParamList } from "../../navigation/types";
 
 const API_BASE = "http://68.178.167.169/fdh";
@@ -381,10 +381,27 @@ export default function ApprovalsScreen() {
   const [appSearch,     setAppSearch]     = useState("");
   // Local search for approved tab (submitted on Go / Enter)
   const [appLocalSearch, setAppLocalSearch] = useState("");
+  // All-users list cached client-side once fetched, so search can fall back
+  // to client-side filtering if the server search request keeps failing.
+  const allApprovedRef = useRef<ApprovedUser[]>([]);
+
+  // ── Caches for search across ALL pending records / dependents ──────
+  // patSearch/docSearch/orgSearch/depSearch only filter the current page's
+  // slice (patients/doctors/orgs/dependents state) unless a search term is
+  // typed, in which case these refs + loaded-state pairs cache the FULL
+  // dataset (fetched once, lazily) so filtering works against everything.
+  const allPendingRef    = useRef<ApprovalItem[]>([]);
+  const allDependentsRef = useRef<DependentItem[]>([]);
+  const [allPendingLoaded,    setAllPendingLoaded]    = useState<ApprovalItem[]>([]);
+  const [allDependentsLoaded, setAllDependentsLoaded] = useState<DependentItem[]>([]);
+  const [pendingSearchLoading,    setPendingSearchLoading]    = useState(false);
+  const [dependentsSearchLoading, setDependentsSearchLoading] = useState(false);
 
   const [loading, setLoading] = useState(true);
   const [error,   setError]   = useState<string | null>(null);
 
+  // ── My Approvals -> Pending Approvals ──────────────────────────────────
+  // GET /api/v1/SystemAdmin/unapproved-users-by-role?PageNumber=&PageSize=
   const fetchUnapprovedUsers = async (page = 1, pageSize = 10): Promise<{ items: ApprovalItem[]; total: number }> => {
     const params = new URLSearchParams({ PageNumber: String(page), PageSize: String(pageSize) });
     const res = await fetch(
@@ -410,6 +427,23 @@ export default function ApprovalsScreen() {
     return { items, total: total || items.length };
   };
 
+  // Fetch (and cache) the ENTIRE pending-users list once, for search
+  const fetchAllPendingForSearch = async (): Promise<ApprovalItem[]> => {
+    if (allPendingRef.current.length > 0) return allPendingRef.current;
+    try {
+      setPendingSearchLoading(true);
+      const r = await fetchUnapprovedUsers(1, 1000);
+      allPendingRef.current = r.items;
+      return r.items;
+    } catch {
+      return [];
+    } finally {
+      setPendingSearchLoading(false);
+    }
+  };
+
+  // ── My Approvals -> Approve Dependents ─────────────────────────────────
+  // GET /api/v1/Dependent/pending?page=&pageSize=
   const fetchDependents = async (page = 1, pageSize = 10): Promise<{ items: DependentItem[]; total: number }> => {
     const params = new URLSearchParams({ page: String(page), pageSize: String(pageSize), sortOrder: "desc" });
     const res = await fetch(
@@ -432,49 +466,134 @@ export default function ApprovalsScreen() {
     return { items, total: total || items.length };
   };
 
+  // Fetch (and cache) ALL dependents once, for search
+  const fetchAllDependentsForSearch = async (): Promise<DependentItem[]> => {
+    if (allDependentsRef.current.length > 0) return allDependentsRef.current;
+    try {
+      setDependentsSearchLoading(true);
+      const r = await fetchDependents(1, 1000);
+      allDependentsRef.current = r.items;
+      return r.items;
+    } catch {
+      return [];
+    } finally {
+      setDependentsSearchLoading(false);
+    }
+  };
+
+  const mapApprovedUser = (u: any): ApprovedUser => {
+    const status =
+      u.isPermanentlyBlocked ? "Blocked"  :
+      u.isLockedOut          ? "Locked"   :
+      u.isDeleted            ? "Deleted"  :
+      u.isEnabled === false  ? "Disabled" :
+      u.isApproved === false ? "Pending"  :
+      "Active";
+    return {
+      userId:      String(u.userId ?? u.id ?? ""),
+      username:    u.userName ?? u.username ?? "",
+      name: u.fullName
+              ?? (u.firstName ? `${u.firstName ?? ""} ${u.lastName ?? ""}`.trim() : null)
+              ?? u.name ?? "—",
+      fdhId:       u.fdhId ?? u.userName ?? "—",
+      role:        u.roleName ?? u.role ?? u.userRole ?? "—",
+      date:        u.lastActivityDate ?? u.lastLoginDate ?? u.createdAt ?? u.joinDate ?? "—",
+      status,
+      email:       u.email ?? "—",
+      isEnabled:   u.isEnabled ?? true,
+      isLockedOut: u.isLockedOut ?? false,
+    };
+  };
+
+  // ── My Approvals -> Approved Patients (All Users) ──────────────────────
+  // POST /api/v1/SystemAdmin/GetAllUsers
+  //
+  // Tries several search-field shapes since the backend's expected field
+  // name for the "search" term isn't confirmed; only treats a shape as
+  // successful if it actually returned data, and never assumes the error
+  // response format. Falls back to fetching everything + filtering
+  // client-side if none of the shapes return results.
   const fetchApprovedUsers = async (page = 1, pageSize = 10, search = ""): Promise<{ items: ApprovedUser[]; total: number }> => {
-    const res = await fetch(
-      `${API_BASE}/api/v1/SystemAdmin/GetAllUsers`,
-      {
-        method:  "POST",
-        headers: await authHeaders(),
-        body:    JSON.stringify({
+    const headers = await authHeaders();
+    const term = search.trim();
+
+    if (!term) {
+      const res = await fetch(`${API_BASE}/api/v1/SystemAdmin/GetAllUsers`, {
+        method: "POST",
+        headers,
+        body: JSON.stringify({
           applicationId: 1,
           roleId: null,
-          search: search || null,
+          search: null,
           pageNumber: page,
           pageSize: pageSize,
         }),
+      });
+      if (!res.ok) return { items: [], total: 0 };
+      const json = await res.json().catch(() => null);
+      const raw = extractList(json);
+      const total = extractTotal(json);
+      const items = raw.map(mapApprovedUser);
+      allApprovedRef.current = items;
+      return { items, total: total || items.length };
+    }
+
+    const bodies = [
+      { applicationId: 1, roleId: null, username: term,       pageNumber: page, pageSize },
+      { applicationId: 1, roleId: null, userName: term,       pageNumber: page, pageSize },
+      { applicationId: 1, roleId: null, search: term, username: term, searchTerm: term, pageNumber: page, pageSize },
+    ];
+
+    for (const body of bodies) {
+      try {
+        const res = await fetch(`${API_BASE}/api/v1/SystemAdmin/GetAllUsers`, {
+          method: "POST",
+          headers,
+          body: JSON.stringify(body),
+        });
+        if (res.ok) {
+          const json = await res.json().catch(() => null);
+          const raw = extractList(json);
+          const total = extractTotal(json);
+          const items = raw.map(mapApprovedUser);
+          if (items.length > 0 || total > 0) {
+            return { items, total: total || items.length };
+          }
+        }
+      } catch {
+        // network/parse error on this shape — try the next one
       }
+    }
+
+    // Fallback: fetch everything once (if not already cached) and filter
+    // client-side, so the search bar never hard-fails no matter what the
+    // backend expects.
+    if (allApprovedRef.current.length === 0) {
+      try {
+        const res = await fetch(`${API_BASE}/api/v1/SystemAdmin/GetAllUsers`, {
+          method: "POST",
+          headers,
+          body: JSON.stringify({ applicationId: 1, roleId: null, search: null, pageNumber: 1, pageSize: 1000 }),
+        });
+        if (res.ok) {
+          const json = await res.json().catch(() => null);
+          allApprovedRef.current = extractList(json).map(mapApprovedUser);
+        }
+      } catch {
+        // leave cache empty; filtered result below will just be []
+      }
+    }
+
+    const lower = term.toLowerCase();
+    const filtered = allApprovedRef.current.filter(u =>
+      u.name.toLowerCase().includes(lower) ||
+      u.username.toLowerCase().includes(lower) ||
+      u.fdhId.toLowerCase().includes(lower) ||
+      u.role.toLowerCase().includes(lower) ||
+      u.email.toLowerCase().includes(lower)
     );
-    if (!res.ok) return { items: [], total: 0 };
-    const json = await res.json().catch(() => null);
-    const raw = extractList(json);
-    const total = extractTotal(json);
-    const items: ApprovedUser[] = raw.map((u: any) => {
-      const status =
-        u.isPermanentlyBlocked ? "Blocked"  :
-        u.isLockedOut          ? "Locked"   :
-        u.isDeleted            ? "Deleted"  :
-        u.isEnabled === false  ? "Disabled" :
-        u.isApproved === false ? "Pending"  :
-        "Active";
-      return {
-        userId:      String(u.userId ?? u.id ?? ""),
-        username:    u.userName ?? u.username ?? "",
-        name: u.fullName
-                ?? (u.firstName ? `${u.firstName ?? ""} ${u.lastName ?? ""}`.trim() : null)
-                ?? u.name ?? "—",
-        fdhId:       u.fdhId ?? u.userName ?? "—",
-        role:        u.roleName ?? u.role ?? u.userRole ?? "—",
-        date:        u.lastActivityDate ?? u.lastLoginDate ?? u.createdAt ?? u.joinDate ?? "—",
-        status,
-        email:       u.email ?? "—",
-        isEnabled:   u.isEnabled ?? true,
-        isLockedOut: u.isLockedOut ?? false,
-      };
-    });
-    return { items, total: total || items.length };
+    const start = (page - 1) * pageSize;
+    return { items: filtered.slice(start, start + pageSize), total: filtered.length };
   };
 
   const fetchAll = useCallback(async (
@@ -502,6 +621,12 @@ export default function ApprovalsScreen() {
       setDepPag(prev => ({ ...prev, total: depResult.total }));
       setApprovedUsers(appResult.items);
       setAppPag(prev => ({ ...prev, total: appResult.total }));
+
+      // Invalidate search caches on a fresh load so they stay in sync
+      allPendingRef.current = [];
+      allDependentsRef.current = [];
+      setAllPendingLoaded([]);
+      setAllDependentsLoaded([]);
     } catch (e: any) {
       setError(e?.message ?? "Failed to load");
     } finally {
@@ -510,6 +635,20 @@ export default function ApprovalsScreen() {
   }, []);
 
   useEffect(() => { fetchAll(); }, []);
+
+  // Load full pending dataset whenever any pending-tab search is active
+  useEffect(() => {
+    if (patSearch || docSearch || orgSearch) {
+      fetchAllPendingForSearch().then(setAllPendingLoaded);
+    }
+  }, [patSearch, docSearch, orgSearch]);
+
+  // Load full dependents dataset whenever dependents search is active
+  useEffect(() => {
+    if (depSearch) {
+      fetchAllDependentsForSearch().then(setAllDependentsLoaded);
+    }
+  }, [depSearch]);
 
   const handleAccept = (item: ApprovalItem, type: string) => {
     Alert.alert(`Accept ${type}`, `Accept ${item.name}?`, [
@@ -563,35 +702,74 @@ export default function ApprovalsScreen() {
   // Shared style props object passed down to avoid recreating on each render
   const sharedProps = { s, text: TEXT, muted: MUTED, border: BORDER, surface: SURFACE, primary: PRIMARY, inputBg: INPUT_BG, isDark };
 
-  // ── Client-side filtered lists (no re-mount issues since filter is here) ──
-  const filteredPatients = patients.filter(
-    d =>
-      d.name.toLowerCase().includes(patSearch.toLowerCase()) ||
-      d.fdhId.toLowerCase().includes(patSearch.toLowerCase()) ||
-      d.email.toLowerCase().includes(patSearch.toLowerCase())
-  );
-  const filteredDoctors = doctors.filter(
-    d =>
-      d.name.toLowerCase().includes(docSearch.toLowerCase()) ||
-      d.fdhId.toLowerCase().includes(docSearch.toLowerCase())
-  );
-  const filteredOrgs = orgs.filter(
-    d =>
-      d.name.toLowerCase().includes(orgSearch.toLowerCase()) ||
-      d.fdhId.toLowerCase().includes(orgSearch.toLowerCase())
-  );
-  const filteredDependents = dependents.filter(
+  // ── Client-side filtered lists search the FULL cached dataset when a
+  // search term is present (falling back to the current page's data when
+  // the cache hasn't loaded yet or the search box is empty).
+  const pendingSearchActive = !!(patSearch || docSearch || orgSearch);
+  // De-duplicate by userId (falling back to username+fdhId) so cached search
+  // results and current-page data can never produce duplicate keys downstream.
+  const pendingSource: ApprovalItem[] = (() => {
+    const raw = pendingSearchActive && allPendingLoaded.length > 0
+      ? allPendingLoaded
+      : [...patients, ...doctors, ...orgs];
+    const seen = new Set<string>();
+    const deduped: ApprovalItem[] = [];
+    for (const item of raw) {
+      const k = item.userId || `${item.username}-${item.fdhId}`;
+      if (seen.has(k)) continue;
+      seen.add(k);
+      deduped.push(item);
+    }
+    return deduped;
+  })();
+
+  const filteredPatients = (patSearch ? pendingSource : patients).filter(d => {
+    if (patSearch && !d.role.toLowerCase().includes("patient")) return false;
+    const q = patSearch.toLowerCase();
+    return (
+      d.name.toLowerCase().includes(q) ||
+      d.fdhId.toLowerCase().includes(q) ||
+      d.email.toLowerCase().includes(q)
+    );
+  });
+  const filteredDoctors = (docSearch ? pendingSource : doctors).filter(d => {
+    if (docSearch && !d.role.toLowerCase().includes("doctor")) return false;
+    const q = docSearch.toLowerCase();
+    return (
+      d.name.toLowerCase().includes(q) ||
+      d.fdhId.toLowerCase().includes(q)
+    );
+  });
+  const filteredOrgs = (orgSearch ? pendingSource : orgs).filter(d => {
+    if (orgSearch) {
+      const r = d.role.toLowerCase();
+      if (r.includes("patient") || r.includes("doctor")) return false;
+    }
+    const q = orgSearch.toLowerCase();
+    return (
+      d.name.toLowerCase().includes(q) ||
+      d.fdhId.toLowerCase().includes(q)
+    );
+  });
+
+  const dependentsSource: DependentItem[] =
+    depSearch && allDependentsLoaded.length > 0 ? allDependentsLoaded : dependents;
+
+  const filteredDependents = dependentsSource.filter(
     d =>
       d.name.toLowerCase().includes(depSearch.toLowerCase()) ||
       d.patientName.toLowerCase().includes(depSearch.toLowerCase()) ||
       d.fdhId.toLowerCase().includes(depSearch.toLowerCase())
   );
 
-  // Approved tab server-search handler
+  // Approved tab server-search handler — always fetches page 1 explicitly
+  // (rather than relying on async state) so a search fired while on page 3+
+  // never requests page 3 of the new filtered result set.
   const doAppSearch = () => {
-    setAppSearch(appLocalSearch);
+    const term = appLocalSearch;
+    setAppSearch(term);
     setAppPag(prev => ({ ...prev, page: 1 }));
-    fetchApprovedUsers(1, appPag.pageSize, appLocalSearch).then(r => {
+    fetchApprovedUsers(1, appPag.pageSize, term).then(r => {
       setApprovedUsers(r.items);
       setAppPag(prev => ({ ...prev, total: r.total, page: 1 }));
     });
@@ -699,19 +877,26 @@ export default function ApprovalsScreen() {
               <>
                 <PerPageSelector pag={pendPag} onChange={handlePendPageSize} {...sharedProps} />
 
+                {pendingSearchActive && pendingSearchLoading && (
+                  <View style={{ flexDirection: "row", alignItems: "center", gap: 6, marginBottom: 10 }}>
+                    <ActivityIndicator size="small" color={PRIMARY} />
+                    <Text style={{ fontSize: 11, color: MUTED }}>Searching all records…</Text>
+                  </View>
+                )}
+
                 {/* Patients */}
-                <SectionCard title="Patient Approvals" count={patients.length} accentColor={PRIMARY} {...sharedProps}>
+                <SectionCard title="Patient Approvals" count={filteredPatients.length} accentColor={PRIMARY} {...sharedProps}>
                   <SearchBar
                     value={patSearch}
                     onChange={setPatSearch}
-                    placeholder="Search by name, ID or email…"
+                    placeholder="Search by name, ID or email"
                     {...sharedProps}
                   />
                   {filteredPatients.length === 0
                     ? <EmptyRow {...sharedProps} />
                     : filteredPatients.map((item, i) => (
                       <ApprovalCard
-                        key={item.userId || i}
+                        key={`pat-${item.userId || item.username || "unknown"}-${i}`}
                         avatarText={getInitials(item.name)}
                         avatarColor={PALETTE[i % PALETTE.length]}
                         title={item.name}
@@ -732,18 +917,18 @@ export default function ApprovalsScreen() {
                 </SectionCard>
 
                 {/* Doctors */}
-                <SectionCard title="Doctor Approvals" count={doctors.length} accentColor="#7C3AED" {...sharedProps}>
+                <SectionCard title="Doctor Approvals" count={filteredDoctors.length} accentColor="#7C3AED" {...sharedProps}>
                   <SearchBar
                     value={docSearch}
                     onChange={setDocSearch}
-                    placeholder="Search by name or ID…"
+                    placeholder="Search by name or ID"
                     {...sharedProps}
                   />
                   {filteredDoctors.length === 0
                     ? <EmptyRow {...sharedProps} />
                     : filteredDoctors.map((item, i) => (
                       <ApprovalCard
-                        key={item.userId || i}
+                        key={`doc-${item.userId || item.username || "unknown"}-${i}`}
                         avatarText={getInitials(item.name)}
                         avatarColor={PALETTE[(i + 1) % PALETTE.length]}
                         title={item.name}
@@ -764,18 +949,18 @@ export default function ApprovalsScreen() {
                 </SectionCard>
 
                 {/* Orgs */}
-                <SectionCard title="Organization / Other Approvals" count={orgs.length} accentColor="#EA580C" {...sharedProps}>
+                <SectionCard title="Organization / Other Approvals" count={filteredOrgs.length} accentColor="#EA580C" {...sharedProps}>
                   <SearchBar
                     value={orgSearch}
                     onChange={setOrgSearch}
-                    placeholder="Search by name…"
+                    placeholder="Search by name"
                     {...sharedProps}
                   />
                   {filteredOrgs.length === 0
                     ? <EmptyRow {...sharedProps} />
                     : filteredOrgs.map((item, i) => (
                       <ApprovalCard
-                        key={item.userId || i}
+                        key={`org-${item.userId || item.username || "unknown"}-${i}`}
                         avatarText={getInitials(item.name)}
                         avatarColor={PALETTE[(i + 2) % PALETTE.length]}
                         title={item.name}
@@ -795,19 +980,27 @@ export default function ApprovalsScreen() {
                   }
                 </SectionCard>
 
-                <PagBar pag={pendPag} onPage={handlePendPage} {...sharedProps} />
+                {!pendingSearchActive && (
+                  <PagBar pag={pendPag} onPage={handlePendPage} {...sharedProps} />
+                )}
               </>
             )}
 
             {/* ── DEPENDENTS TAB ── */}
             {tab === "dependents" && (
-              <SectionCard title="Dependent Approvals" count={depPag.total} accentColor="#D97706" {...sharedProps}>
+              <SectionCard title="Dependent Approvals" count={filteredDependents.length} accentColor="#D97706" {...sharedProps}>
                 <SearchBar
                   value={depSearch}
                   onChange={setDepSearch}
-                  placeholder="Search dependents…"
+                  placeholder="Search dependents"
                   {...sharedProps}
                 />
+                {depSearch && dependentsSearchLoading && (
+                  <View style={{ flexDirection: "row", alignItems: "center", gap: 6, marginBottom: 10 }}>
+                    <ActivityIndicator size="small" color={PRIMARY} />
+                    <Text style={{ fontSize: 11, color: MUTED }}>Searching all records…</Text>
+                  </View>
+                )}
                 <PerPageSelector
                   pag={depPag}
                   onChange={ps => {
@@ -823,7 +1016,7 @@ export default function ApprovalsScreen() {
                   ? <EmptyRow {...sharedProps} />
                   : filteredDependents.map((dep, i) => (
                     <ApprovalCard
-                      key={dep.id}
+                      key={`dep-${dep.id}-${i}`}
                       avatarText={getInitials(dep.name)}
                       avatarColor={PALETTE[(i + 3) % PALETTE.length]}
                       title={dep.name}
@@ -841,17 +1034,19 @@ export default function ApprovalsScreen() {
                     />
                   ))
                 }
-                <PagBar
-                  pag={depPag}
-                  onPage={p => {
-                    setDepPag(prev => ({ ...prev, page: p }));
-                    fetchDependents(p, depPag.pageSize).then(r => {
-                      setDependents(r.items);
-                      setDepPag(prev => ({ ...prev, total: r.total }));
-                    });
-                  }}
-                  {...sharedProps}
-                />
+                {!depSearch && (
+                  <PagBar
+                    pag={depPag}
+                    onPage={p => {
+                      setDepPag(prev => ({ ...prev, page: p }));
+                      fetchDependents(p, depPag.pageSize).then(r => {
+                        setDependents(r.items);
+                        setDepPag(prev => ({ ...prev, total: r.total }));
+                      });
+                    }}
+                    {...sharedProps}
+                  />
+                )}
               </SectionCard>
             )}
 
@@ -863,7 +1058,7 @@ export default function ApprovalsScreen() {
                   <Ionicons name="search-outline" size={14} color={MUTED} />
                   <TextInput
                     style={[s.searchInput, { color: TEXT }]}
-                    placeholder="Search by name, FDH ID, role…"
+                    placeholder="Search by name, FDH ID, role"
                     placeholderTextColor={MUTED}
                     value={appLocalSearch}
                     onChangeText={setAppLocalSearch}
@@ -883,12 +1078,6 @@ export default function ApprovalsScreen() {
                       <Ionicons name="close-circle" size={14} color={MUTED} />
                     </TouchableOpacity>
                   )}
-                  <TouchableOpacity
-                    style={[s.searchBtn, { backgroundColor: PRIMARY }]}
-                    onPress={doAppSearch}
-                  >
-                    <Text style={s.searchBtnTxt}>Go</Text>
-                  </TouchableOpacity>
                 </View>
 
                 <PerPageSelector
@@ -907,7 +1096,7 @@ export default function ApprovalsScreen() {
                   ? <EmptyRow {...sharedProps} />
                   : approvedUsers.map((u, i) => (
                     <ApprovalCard
-                      key={u.userId || i}
+                      key={`appr-${u.userId || u.username || "unknown"}-${i}`}
                       avatarText={getInitials(u.name)}
                       avatarColor={PALETTE[(i + 4) % PALETTE.length]}
                       title={u.name}

@@ -3,14 +3,14 @@ import Ionicons from "react-native-vector-icons/Ionicons";
 
 import AsyncStorage from "@react-native-async-storage/async-storage";
 
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import { useNavigation } from "@react-navigation/native";
+import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
+import React, { useCallback, useEffect, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
-  Animated,
   FlatList,
   Modal,
-  ScrollView,
   StyleSheet,
   Text,
   TextInput,
@@ -19,8 +19,6 @@ import {
 } from "react-native";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import { useLang } from "../../context/LangContext";
-import { useNavigation } from "@react-navigation/native";
-import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import type { RootStackParamList } from "../../navigation/types";
 
 const API_BASE = "http://68.178.167.169/fdh";
@@ -42,64 +40,20 @@ const authHeaders = async () => {
 };
 
 /* ─── Types ─────────────────────────────────────────────────────────────── */
-interface Permission {
-  id: string;
-  name: string;
-  read: boolean;
-  create: boolean;
-  update: boolean;
-  delete: boolean;
-  approve: boolean;
-  manage: boolean;
-}
-
 interface Role {
   id: string;
   name: string;
   status: string;
-  permissions: Permission[];
 }
-
-const PERM_COLS: (keyof Omit<Permission, "id" | "name">)[] = [
-  "read",
-  "create",
-  "update",
-  "delete",
-  "approve",
-  "manage",
-];
 
 /* ─── Fallback data ──────────────────────────────────────────────────────── */
 const FALLBACK_ROLES: Role[] = [
-  { id: "1", name: "Doctor", status: "Active", permissions: [] },
-  { id: "2", name: "Lab Staff", status: "Active", permissions: [] },
-  { id: "3", name: "Nurse", status: "Active", permissions: [] },
-  { id: "4", name: "Patient", status: "Active", permissions: [] },
-  { id: "5", name: "Pharmacy Staff", status: "Active", permissions: [] },
-  { id: "6", name: "Sub-System Admin", status: "Active", permissions: [] },
-];
-
-const SAMPLE_PERMISSIONS: Omit<Permission, "id">[] = [
-  { name: "Analytics.BubbleGraph", read: true, create: false, update: false, delete: false, approve: false, manage: false },
-  { name: "Analytics.GetBloodPressure", read: true, create: false, update: false, delete: false, approve: false, manage: false },
-  { name: "Analytics.GetBloodSugar", read: true, create: false, update: false, delete: false, approve: false, manage: false },
-  { name: "Analytics.GetBMI", read: true, create: false, update: false, delete: false, approve: false, manage: false },
-  { name: "Analytics.GetHeartRate", read: true, create: false, update: false, delete: false, approve: false, manage: false },
-  { name: "Analytics.GetTemperature", read: true, create: false, update: false, delete: false, approve: false, manage: false },
-  { name: "Condition.Add", read: false, create: true, update: false, delete: false, approve: false, manage: false },
-  { name: "Condition.Delete", read: false, create: false, update: false, delete: true, approve: false, manage: false },
-  { name: "Consent.Create", read: false, create: false, update: false, delete: false, approve: false, manage: false },
-  { name: "Consent.GenerateLink", read: false, create: false, update: false, delete: false, approve: false, manage: false },
-  { name: "Consent.GenerateOrganizationQR", read: false, create: false, update: false, delete: false, approve: false, manage: false },
-  { name: "Consent.GetAll", read: false, create: false, update: false, delete: false, approve: false, manage: false },
-  { name: "Consent.GetLink", read: false, create: false, update: false, delete: false, approve: false, manage: false },
-  { name: "Consent.GetOrganizationQR", read: true, create: false, update: false, delete: false, approve: false, manage: false },
-  { name: "Consent.GetPatients", read: true, create: false, update: false, delete: false, approve: false, manage: false },
-  { name: "Consent.GetStatus", read: true, create: false, update: false, delete: false, approve: false, manage: false },
-  { name: "Consent.LinkToEncounter", read: false, create: true, update: false, delete: false, approve: false, manage: false },
-  { name: "Consent.Revoke", read: false, create: false, update: false, delete: false, approve: false, manage: false },
-  { name: "Department.AddForHospital", read: false, create: false, update: false, delete: false, approve: false, manage: false },
-  { name: "Department.GetAllActiveDepartments", read: false, create: false, update: false, delete: false, approve: false, manage: false },
+  { id: "1", name: "Doctor", status: "Active" },
+  { id: "2", name: "Lab Staff", status: "Active" },
+  { id: "3", name: "Nurse", status: "Active" },
+  { id: "4", name: "Patient", status: "Active" },
+  { id: "5", name: "Pharmacy Staff", status: "Active" },
+  { id: "6", name: "Sub-System Admin", status: "Active" },
 ];
 
 /* ─── Component ──────────────────────────────────────────────────────────── */
@@ -118,24 +72,17 @@ export default function AccessRightsScreen() {
   const INPUT_BG = isDark ? "#0F172A" : "#F8FAFC";
   const TABLE_HEADER_BG = isDark ? "#162032" : "#F8FAFC";
   const TABLE_ALT_BG = isDark ? "#172130" : "#FAFBFD";
-  const CHECKBOX_BG = isDark ? "#0F172A" : "#FFFFFF";
 
-  const s = makeStyles(isDark, PRIMARY, TEXT, MUTED, SURFACE, BORDER, TABLE_HEADER_BG, TABLE_ALT_BG, CHECKBOX_BG, INPUT_BG);
+  const s = makeStyles(isDark, PRIMARY, TEXT, MUTED, SURFACE, BORDER, TABLE_HEADER_BG, TABLE_ALT_BG, INPUT_BG);
 
   const [roles, setRoles] = useState<Role[]>(FALLBACK_ROLES);
   const [loading, setLoading] = useState(true);
   const [showFeature, setShowFeature] = useState(false);
   const [showPerm, setShowPerm] = useState(false);
-  const [selectedRole, setSelectedRole] = useState<Role | null>(null);
-  const [permissionsMap, setPermissionsMap] = useState<Record<string, Permission[]>>({});
-  const [permsLoading, setPermsLoading] = useState(false);
   const [featureName, setFeatureName] = useState("");
   const [featureDesc, setFeatureDesc] = useState("");
   const [permName, setPermName] = useState("");
   const [selectedRoleId, setSelectedRoleId] = useState("");
-  const [saving, setSaving] = useState(false);
-
-  const slideAnim = useRef(new Animated.Value(600)).current;
 
   /* ─── Fetch roles ───────────────────────────────────────────────────────── */
   const fetchRoles = useCallback(async () => {
@@ -161,18 +108,6 @@ export default function AccessRightsScreen() {
             id: String(r.roleId ?? r.id ?? i),
             name: r.roleName ?? r.name ?? "—",
             status: r.isActive !== false ? "Active" : "Inactive",
-            permissions: Array.isArray(r.permissions)
-              ? r.permissions.map((p: any, pi: number) => ({
-                  id: String(p.id ?? pi),
-                  name: p.name ?? p.permissionName ?? String(p),
-                  read: !!p.read,
-                  create: !!p.create,
-                  update: !!p.update,
-                  delete: !!p.delete,
-                  approve: !!p.approve,
-                  manage: !!p.manage,
-                }))
-              : [],
           }))
         );
       } else {
@@ -189,103 +124,9 @@ export default function AccessRightsScreen() {
     fetchRoles();
   }, [fetchRoles]);
 
-  /* ─── Open permission modal for a role ──────────────────────────────────── */
-  const openRolePermissions = async (role: Role) => {
-    setSelectedRole(role);
-    setPermsLoading(true);
-    Animated.spring(slideAnim, {
-      toValue: 0,
-      useNativeDriver: true,
-      tension: 65,
-      friction: 11,
-    }).start();
-
-    // If we already have cached permissions, use them; otherwise seed with samples
-    if (!permissionsMap[role.id]) {
-      // Try API first, fall back to sample data
-      try {
-        const res = await fetch(
-          `${API_BASE}/api/v${API_VER}/SystemAdmin/role-feature-permissions?roleId=${role.id}`,
-          { headers: await authHeaders() }
-        );
-        if (res.ok) {
-          const json = await res.json();
-          const raw: any[] = Array.isArray(json?.data)
-            ? json.data
-            : Array.isArray(json)
-            ? json
-            : [];
-          if (raw.length > 0) {
-            const mapped: Permission[] = raw.map((p: any, i: number) => ({
-              id: String(p.id ?? i),
-              name: p.name ?? p.permissionName ?? `Permission ${i + 1}`,
-              read: !!p.read,
-              create: !!p.create,
-              update: !!p.update,
-              delete: !!p.delete,
-              approve: !!p.approve,
-              manage: !!p.manage,
-            }));
-            setPermissionsMap((prev) => ({ ...prev, [role.id]: mapped }));
-            setPermsLoading(false);
-            return;
-          }
-        }
-      } catch {}
-
-      // Use sample data with unique IDs per role
-      const seeded: Permission[] = SAMPLE_PERMISSIONS.map((p, i) => ({
-        ...p,
-        id: `${role.id}-${i}`,
-      }));
-      setPermissionsMap((prev) => ({ ...prev, [role.id]: seeded }));
-    }
-    setPermsLoading(false);
-  };
-
-  const closePermModal = () => {
-    Animated.timing(slideAnim, {
-      toValue: 600,
-      duration: 260,
-      useNativeDriver: true,
-    }).start(() => setSelectedRole(null));
-  };
-
-  /* ─── Toggle a checkbox ─────────────────────────────────────────────────── */
-  const togglePermission = (
-    permId: string,
-    col: keyof Omit<Permission, "id" | "name">
-  ) => {
-    if (!selectedRole) return;
-    setPermissionsMap((prev) => ({
-      ...prev,
-      [selectedRole.id]: (prev[selectedRole.id] ?? []).map((p) =>
-        p.id === permId ? { ...p, [col]: !p[col] } : p
-      ),
-    }));
-  };
-
-  /* ─── Save permissions ──────────────────────────────────────────────────── */
-  const savePermissions = async () => {
-    if (!selectedRole) return;
-    setSaving(true);
-    try {
-      const perms = permissionsMap[selectedRole.id] ?? [];
-      await fetch(
-        `${API_BASE}/api/v${API_VER}/SystemAdmin/role-feature-permissions`,
-        {
-          method: "PUT",
-          headers: await authHeaders(),
-          body: JSON.stringify({ roleId: selectedRole.id, permissions: perms }),
-        }
-      );
-      Alert.alert("Saved", `Permissions for "${selectedRole.name}" updated.`);
-      closePermModal();
-    } catch {
-      Alert.alert("Error", "Could not save permissions. Changes kept locally.");
-    } finally {
-      setSaving(false);
-    }
+  /* ─── Navigate to Roles and Rights screen for a role ────────────────────── */
+  const openRoleRights = (role: Role) => {
+    navigation.navigate("RolesAndRights", { roleId: role.id, roleName: role.name });
   };
 
   /* ─── Table row for roles list ──────────────────────────────────────────── */
@@ -304,7 +145,7 @@ export default function AccessRightsScreen() {
           isAlt && { backgroundColor: TABLE_ALT_BG },
           index === roles.length - 1 && s.tableRowLast,
         ]}
-        onPress={() => openRolePermissions(item)}
+        onPress={() => openRoleRights(item)}
         activeOpacity={0.7}
       >
         {/* Serial */}
@@ -358,7 +199,7 @@ export default function AccessRightsScreen() {
         <View style={s.colActions}>
           <TouchableOpacity
             style={[s.viewIconBtn, { borderColor: PRIMARY + "60" }]}
-            onPress={() => openRolePermissions(item)}
+            onPress={() => openRoleRights(item)}
           >
             <Ionicons name="eye-outline" size={14} color={PRIMARY} />
             <Text style={[s.viewIconTxt, { color: PRIMARY }]}>View</Text>
@@ -368,57 +209,6 @@ export default function AccessRightsScreen() {
           </TouchableOpacity>
         </View>
       </TouchableOpacity>
-    );
-  };
-
-  /* ─── Checkbox cell ─────────────────────────────────────────────────────── */
-  const CheckCell = ({
-    checked,
-    onToggle,
-  }: {
-    checked: boolean;
-    onToggle: () => void;
-  }) => (
-    <TouchableOpacity
-      style={s.checkCell}
-      onPress={onToggle}
-      hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
-    >
-      <View
-        style={[
-          s.checkbox,
-          {
-            backgroundColor: checked ? PRIMARY : CHECKBOX_BG,
-            borderColor: checked ? PRIMARY : BORDER,
-          },
-        ]}
-      >
-        {checked && <Ionicons name="checkmark" size={10} color="#fff" />}
-      </View>
-    </TouchableOpacity>
-  );
-
-  /* ─── Permission table row ──────────────────────────────────────────────── */
-  const renderPermRow = (item: Permission, index: number) => {
-    const isAlt = index % 2 === 1;
-    return (
-      <View
-        key={item.id}
-        style={[s.permTableRow, isAlt && { backgroundColor: TABLE_ALT_BG }]}
-      >
-        <View style={s.permNameCol}>
-          <Text style={[s.permNameTxt, { color: TEXT }]} numberOfLines={1}>
-            {item.name}
-          </Text>
-        </View>
-        {PERM_COLS.map((col) => (
-          <CheckCell
-            key={col}
-            checked={item[col] as boolean}
-            onToggle={() => togglePermission(item.id, col)}
-          />
-        ))}
-      </View>
     );
   };
 
@@ -520,130 +310,6 @@ export default function AccessRightsScreen() {
             </Text>
           </View>
         )}
-
-        {/* ═══════════════════════════════════════════════════════════════════
-            PERMISSION MATRIX MODAL
-        ═══════════════════════════════════════════════════════════════════ */}
-        <Modal
-          visible={!!selectedRole}
-          transparent
-          animationType="none"
-          onRequestClose={closePermModal}
-        >
-          <View style={s.modalOverlay}>
-            <TouchableOpacity
-              style={StyleSheet.absoluteFill}
-              onPress={closePermModal}
-              activeOpacity={1}
-            />
-            <Animated.View
-              style={[
-                s.permModal,
-                { backgroundColor: SURFACE, borderColor: BORDER },
-                { transform: [{ translateY: slideAnim }] },
-              ]}
-            >
-              {/* Modal header */}
-              <View
-                style={[s.permModalHeader, { borderBottomColor: BORDER }]}
-              >
-                <View style={{ flex: 1 }}>
-                  <Text style={[s.permModalTitle, { color: TEXT }]}>
-                    {selectedRole?.name}
-                  </Text>
-                  <Text style={[s.permModalSub, { color: MUTED }]}>
-                    Access Rights Management
-                  </Text>
-                </View>
-                <TouchableOpacity
-                  style={[s.closeIconBtn, { backgroundColor: PRIMARY + "15" }]}
-                  onPress={closePermModal}
-                >
-                  <Ionicons name="close" size={18} color={PRIMARY} />
-                </TouchableOpacity>
-              </View>
-
-              {/* Column headers */}
-              <View
-                style={[
-                  s.permColHeaderRow,
-                  {
-                    backgroundColor: TABLE_HEADER_BG,
-                    borderBottomColor: BORDER,
-                  },
-                ]}
-              >
-                <View style={s.permNameCol}>
-                  <Text style={[s.permColHdrTxt, { color: MUTED }]}>
-                    Access Rights
-                  </Text>
-                </View>
-                {PERM_COLS.map((col) => (
-                  <View key={col} style={s.checkCell}>
-                    <Text
-                      style={[s.permColHdrTxt, { color: MUTED }]}
-                      numberOfLines={1}
-                    >
-                      {col.charAt(0).toUpperCase() + col.slice(1)}
-                    </Text>
-                  </View>
-                ))}
-              </View>
-
-              {/* Permission rows */}
-              {permsLoading ? (
-                <View style={s.center}>
-                  <ActivityIndicator size="small" color={PRIMARY} />
-                </View>
-              ) : (
-                <ScrollView
-                  style={{ flex: 1 }}
-                  showsVerticalScrollIndicator={false}
-                >
-                  <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-                    <View style={{ minWidth: "100%" }}>
-                      {(permissionsMap[selectedRole?.id ?? ""] ?? []).map(
-                        (perm, idx) => renderPermRow(perm, idx)
-                      )}
-                    </View>
-                  </ScrollView>
-                </ScrollView>
-              )}
-
-              {/* Save / Cancel */}
-              <View
-                style={[s.permModalFooter, { borderTopColor: BORDER }]}
-              >
-                <TouchableOpacity
-                  style={[s.cancelFooterBtn, { borderColor: BORDER }]}
-                  onPress={closePermModal}
-                >
-                  <Text style={[s.cancelFooterTxt, { color: MUTED }]}>
-                    Cancel
-                  </Text>
-                </TouchableOpacity>
-                <TouchableOpacity
-                  style={[
-                    s.saveFooterBtn,
-                    { backgroundColor: PRIMARY },
-                    saving && { opacity: 0.7 },
-                  ]}
-                  onPress={savePermissions}
-                  disabled={saving}
-                >
-                  {saving ? (
-                    <ActivityIndicator size="small" color="#fff" />
-                  ) : (
-                    <>
-                      <Ionicons name="save-outline" size={15} color="#fff" />
-                      <Text style={s.saveFooterTxt}>Save Changes</Text>
-                    </>
-                  )}
-                </TouchableOpacity>
-              </View>
-            </Animated.View>
-          </View>
-        </Modal>
 
         {/* ═══════════════════════════════════════════════════════════════════
             ADD FEATURE MODAL
@@ -837,7 +503,6 @@ function makeStyles(
   BORDER: string,
   TABLE_HEADER_BG: string,
   TABLE_ALT_BG: string,
-  CHECKBOX_BG: string,
   INPUT_BG: string
 ) {
   return StyleSheet.create({
@@ -972,97 +637,6 @@ function makeStyles(
       alignItems: "center",
       justifyContent: "center",
     },
-
-    /* ── Permission Matrix Modal ── */
-    modalOverlay: {
-      flex: 1,
-      backgroundColor: "rgba(0,0,0,0.5)",
-      justifyContent: "flex-end",
-    },
-    permModal: {
-      borderTopLeftRadius: 20,
-      borderTopRightRadius: 20,
-      borderWidth: 0.5,
-      maxHeight: "85%",
-      minHeight: 400,
-    },
-    permModalHeader: {
-      flexDirection: "row",
-      alignItems: "center",
-      paddingHorizontal: 18,
-      paddingVertical: 14,
-      borderBottomWidth: 1,
-    },
-    permModalTitle: { fontSize: 16, fontWeight: "800" },
-    permModalSub: { fontSize: 11, marginTop: 2 },
-    closeIconBtn: {
-      width: 34,
-      height: 34,
-      borderRadius: 8,
-      alignItems: "center",
-      justifyContent: "center",
-    },
-
-    /* Permission table columns */
-    permColHeaderRow: {
-      flexDirection: "row",
-      alignItems: "center",
-      paddingVertical: 9,
-      borderBottomWidth: 1,
-    },
-    permNameCol: { flex: 1, paddingLeft: 14, paddingRight: 6 },
-    permColHdrTxt: { fontSize: 10, fontWeight: "700", textTransform: "uppercase", letterSpacing: 0.4 },
-    permTableRow: {
-      flexDirection: "row",
-      alignItems: "center",
-      borderBottomWidth: 0.5,
-      borderBottomColor: BORDER,
-      minHeight: 42,
-    },
-    permNameTxt: { fontSize: 12, fontWeight: "500" },
-
-    /* Checkbox */
-    checkCell: {
-      width: 46,
-      alignItems: "center",
-      justifyContent: "center",
-      paddingVertical: 10,
-    },
-    checkbox: {
-      width: 18,
-      height: 18,
-      borderRadius: 4,
-      borderWidth: 1.5,
-      alignItems: "center",
-      justifyContent: "center",
-    },
-
-    /* Modal footer */
-    permModalFooter: {
-      flexDirection: "row",
-      gap: 10,
-      paddingHorizontal: 14,
-      paddingVertical: 14,
-      borderTopWidth: 1,
-    },
-    cancelFooterBtn: {
-      flex: 1,
-      borderWidth: 1.5,
-      borderRadius: 10,
-      paddingVertical: 12,
-      alignItems: "center",
-    },
-    cancelFooterTxt: { fontWeight: "700", fontSize: 13 },
-    saveFooterBtn: {
-      flex: 2,
-      borderRadius: 10,
-      paddingVertical: 12,
-      alignItems: "center",
-      flexDirection: "row",
-      justifyContent: "center",
-      gap: 6,
-    },
-    saveFooterTxt: { color: "#fff", fontWeight: "700", fontSize: 13 },
 
     /* ── Simple modals (Add Feature / Add Permission) ── */
     simpleOverlay: {

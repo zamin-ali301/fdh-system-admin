@@ -13,6 +13,7 @@ import {
   TouchableOpacity,
   View,
 } from "react-native";
+import Ionicons from "react-native-vector-icons/Ionicons";
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 interface SubAdmin {
@@ -386,21 +387,14 @@ export default function SubAdminDashboardScreen() {
           onPress={() => navigation?.goBack()}
           activeOpacity={0.7}
         >
-          <Text style={s.iconBtnTxt}>←</Text>
+          <Ionicons name="arrow-back" size={22} color={PRIMARY} />
         </TouchableOpacity>
         <View style={{ flex: 1 }}>
           <Text style={s.headerTitle}>Sub-Admin Dashboard</Text>
           <Text style={s.headerSub} numberOfLines={1}>
-            View and manage all sub-admins under your corporate account
+            View and manage all sub-admins
           </Text>
         </View>
-        <TouchableOpacity
-          style={s.iconBtn}
-          onPress={() => navigation?.navigate("AddSubAdmin")}
-          activeOpacity={0.85}
-        >
-          <Text style={s.iconBtnTxt}>＋</Text>
-        </TouchableOpacity>
       </View>
 
       {/* ── Summary cards ── */}
@@ -481,7 +475,6 @@ const s = StyleSheet.create({
     gap: 12,
     paddingHorizontal: 16,
     paddingVertical: 12,
-    paddingTop: Platform.OS === "android" ? 44 : 12,
     borderBottomWidth: 1,
     borderBottomColor: BORDER,
     backgroundColor: WHITE,
@@ -489,12 +482,11 @@ const s = StyleSheet.create({
   headerTitle: { fontSize: 16, fontWeight: "700", color: TEXT },
   headerSub:   { fontSize: 11, color: MUTED, marginTop: 1 },
   iconBtn: {
-    width: 36, height: 36, borderRadius: 8,
-    borderWidth: 1, borderColor: BORDER,
-    backgroundColor: SURF,
+    width: 38, height: 38, borderRadius: 8,
+    borderWidth: 0.5, borderColor: BORDER,
+    backgroundColor:  "#EFF6FF",
     alignItems: "center", justifyContent: "center",
   },
-  iconBtnTxt: { fontSize: 18, color: PRIMARY, fontWeight: "600" },
 
   // Summary cards
   summaryRow: {

@@ -3,37 +3,39 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useNavigation } from "@react-navigation/native";
 import React, { useEffect, useState } from "react";
 import {
-    ActivityIndicator,
-    Alert,
-    KeyboardAvoidingView,
-    Platform,
-    SafeAreaView,
-    ScrollView,
-    StyleSheet,
-    Text,
-    TextInput,
-    TouchableOpacity,
-    View,
+  ActivityIndicator,
+  Alert,
+  KeyboardAvoidingView,
+  Platform,
+  ScrollView,
+  StatusBar,
+  StyleSheet,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  View,
 } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Ionicons from "react-native-vector-icons/Ionicons";
 import { useLang } from "../../context/LangContext";
 
 const API_BASE = "http://68.178.167.169/fdh";
 
-// ─── Header (matches Hospital Groups style) ───────────────────────────────────
-function ScreenHeader({ title, subtitle, onBack, colors }: {
-  title: string; subtitle: string; onBack: () => void; colors: any;
+// ─── Header ───────────────────────────────────────────────────────────────
+function ScreenHeader({ title, subtitle, onBack, colors, topInset }: {
+  title: string; subtitle: string; onBack: () => void; colors: any; topInset: number;
 }) {
   return (
     <View style={[hdr.wrapper, {
       backgroundColor: colors.background,
       borderBottomColor: colors.border,
+      paddingTop: topInset + 10,
     }]}>
       <TouchableOpacity
         onPress={onBack}
         style={[hdr.backBtn, {
           borderColor: colors.border,
-          backgroundColor: colors.card ?? "#fff",
+          backgroundColor: colors.primaryLight ?? colors.surface,
         }]}
       >
         <Ionicons name="arrow-back" size={20} color={colors.primary} />
@@ -50,43 +52,55 @@ const hdr = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     paddingHorizontal: 16,
-    paddingTop: Platform.OS === "android" ? 44 : 14,
-    paddingBottom: 14,
+    paddingBottom: 10,
     borderBottomWidth: StyleSheet.hairlineWidth,
   },
   backBtn: {
-    width: 40,
-    height: 40,
+    width: 36,
+    height: 36,
     borderRadius: 10,
-    borderWidth: 1,
+    borderWidth: 0.1,
     alignItems: "center",
     justifyContent: "center",
     marginRight: 12,
   },
   textBox:  { flex: 1 },
-  title:    { fontSize: 20, fontWeight: "800" },
-  subtitle: { fontSize: 12, marginTop: 2 },
+  title:    { fontSize: 17, fontWeight: "700" },
+  subtitle: { fontSize: 11, marginTop: 1 },
 });
 
-// ─── Role Picker (simple modal-less dropdown) ─────────────────────────────────
-const ROLES = ["Sub Admin", "Medical Officer", "Finance Officer", "HR Manager"];
+// ─── Required-asterisk label helper ─────────────────────────────────────────
+function RequiredLabel({ text, colors, style }: {
+  text: string; colors: any; style?: any;
+}) {
+  const hasAsterisk = text.trim().endsWith("*");
+  const base = hasAsterisk ? text.trim().slice(0, -1).trimEnd() : text;
+  return (
+    <Text style={style}>
+      <Text style={{ color: colors.text }}>{base}</Text>
+      {hasAsterisk && <Text style={{ color: "#dc2626", fontWeight: "800" }}> *</Text>}
+    </Text>
+  );
+}
 
-function RolePicker({ value, onChange, colors }: {
-  value: string; onChange: (v: string) => void; colors: any;
+// ─── Generic Dropdown (Role / Network) ─────────────────────────────────────
+function Dropdown({ value, onChange, options, placeholder, colors }: {
+  value: string; onChange: (v: string) => void; options: string[];
+  placeholder: string; colors: any;
 }) {
   const [open, setOpen] = useState(false);
   return (
     <View>
       <TouchableOpacity
-        style={[rp.trigger, {
+        style={[dd.trigger, {
           backgroundColor: colors.inputBg ?? "#f9fafb",
           borderColor: open ? colors.primary : colors.border,
         }]}
         onPress={() => setOpen(!open)}
         activeOpacity={0.8}
       >
-        <Text style={[rp.triggerText, { color: value ? colors.inputText : colors.placeholder }]}>
-          {value || "Select Role"}
+        <Text style={[dd.triggerText, { color: value ? colors.inputText : colors.placeholder }]}>
+          {value || placeholder}
         </Text>
         <Ionicons
           name={open ? "chevron-up" : "chevron-down"}
@@ -96,28 +110,28 @@ function RolePicker({ value, onChange, colors }: {
       </TouchableOpacity>
 
       {open && (
-        <View style={[rp.dropdown, {
+        <View style={[dd.dropdown, {
           backgroundColor: colors.card ?? "#fff",
           borderColor: colors.border,
           shadowColor: "#000",
         }]}>
-          {ROLES.map((role) => (
+          {options.map((opt) => (
             <TouchableOpacity
-              key={role}
-              style={[rp.option, {
-                backgroundColor: value === role
+              key={opt}
+              style={[dd.option, {
+                backgroundColor: value === opt
                   ? (colors.primary + "12")
                   : "transparent",
               }]}
-              onPress={() => { onChange(role); setOpen(false); }}
+              onPress={() => { onChange(opt); setOpen(false); }}
             >
-              <Text style={[rp.optionText, {
-                color: value === role ? colors.primary : colors.text,
-                fontWeight: value === role ? "700" : "400",
+              <Text style={[dd.optionText, {
+                color: value === opt ? colors.primary : colors.text,
+                fontWeight: value === opt ? "700" : "400",
               }]}>
-                {role}
+                {opt}
               </Text>
-              {value === role && (
+              {value === opt && (
                 <Ionicons name="checkmark" size={16} color={colors.primary} />
               )}
             </TouchableOpacity>
@@ -127,7 +141,7 @@ function RolePicker({ value, onChange, colors }: {
     </View>
   );
 }
-const rp = StyleSheet.create({
+const dd = StyleSheet.create({
   trigger: {
     flexDirection: "row",
     alignItems: "center",
@@ -159,7 +173,7 @@ const rp = StyleSheet.create({
   optionText: { fontSize: 14 },
 });
 
-// ─── Field ────────────────────────────────────────────────────────────────────
+// ─── Field ────────────────────────────────────────────────────────────────
 function Field({ label, value, onChange, placeholder, keyboardType, secureTextEntry, colors, rightIcon }: {
   label: string; value: string; onChange: (v: string) => void;
   placeholder: string; keyboardType?: any; secureTextEntry?: boolean;
@@ -167,11 +181,13 @@ function Field({ label, value, onChange, placeholder, keyboardType, secureTextEn
 }) {
   return (
     <View style={f.wrapper}>
-      <Text style={[f.label, { color: colors.textMuted }]}>{label}</Text>
+      {!!label && (
+        <RequiredLabel text={label} colors={colors} style={f.label} />
+      )}
       <View style={{ position: "relative" }}>
         <TextInput
           style={[f.input, {
-            backgroundColor: colors.inputBg ?? "#f9fafb",
+            backgroundColor: colors.inputBg ?? "#fff",
             borderColor: colors.border,
             color: colors.inputText,
             paddingRight: rightIcon ? 46 : 14,
@@ -193,66 +209,66 @@ function Field({ label, value, onChange, placeholder, keyboardType, secureTextEn
 }
 const f = StyleSheet.create({
   wrapper:   { flex: 1 },
-  label:     { fontSize: 12, fontWeight: "700", marginBottom: 6, letterSpacing: 0.3 },
-  input:     { borderRadius: 10, borderWidth: 1, paddingHorizontal: 14, paddingVertical: 13, fontSize: 14 },
+  label:     { fontSize: 15, fontWeight: "700", marginBottom: 8 },
+  input:     { borderRadius: 10, borderWidth: 1, paddingHorizontal: 14, paddingVertical: 14, fontSize: 15 },
   rightIcon: { position: "absolute", right: 14, top: 0, bottom: 0, justifyContent: "center" },
 });
 
-// ─── Two-column row helper ────────────────────────────────────────────────────
+// ─── Two-column row helper ──────────────────────────────────────────────────
 function Row({ children }: { children: React.ReactNode }) {
-  return <View style={{ flexDirection: "row", gap: 12, marginBottom: 14 }}>{children}</View>;
+  return <View style={{ flexDirection: "row", gap: 12, marginBottom: 18 }}>{children}</View>;
 }
 
-// ─── Checkbox ─────────────────────────────────────────────────────────────────
-function Checkbox({ checked, onToggle, label, colors }: {
-  checked: boolean; onToggle: () => void; label: string; colors: any;
+// ─── Radio Button (CNIC / Passport) ─────────────────────────────────────────
+function RadioOption({ selected, onSelect, label, colors }: {
+  selected: boolean; onSelect: () => void; label: string; colors: any;
 }) {
   return (
-    <TouchableOpacity
-      style={cb.row}
-      onPress={onToggle}
-      activeOpacity={0.7}
-    >
-      <View style={[cb.box, {
-        backgroundColor: checked ? colors.primary : "transparent",
-        borderColor: checked ? colors.primary : colors.border,
-      }]}>
-        {checked && <Ionicons name="checkmark" size={13} color="#fff" />}
+    <TouchableOpacity style={rd.row} onPress={onSelect} activeOpacity={0.7}>
+      <View style={[rd.circle, { borderColor: selected ? colors.primary : colors.border }]}>
+        {selected && <View style={[rd.innerDot, { backgroundColor: colors.primary }]} />}
       </View>
-      <Text style={[cb.label, { color: colors.text }]}>{label}</Text>
+      <Text style={[rd.label, { color: colors.text }]}>{label}</Text>
     </TouchableOpacity>
   );
 }
-const cb = StyleSheet.create({
-  row:   { flexDirection: "row", alignItems: "center", gap: 10 },
-  box:   { width: 20, height: 20, borderRadius: 5, borderWidth: 1.5, alignItems: "center", justifyContent: "center" },
-  label: { fontSize: 14 },
+const rd = StyleSheet.create({
+  row:       { flexDirection: "row", alignItems: "center", marginRight: 28 },
+  circle:    { width: 22, height: 22, borderRadius: 11, borderWidth: 1.5, alignItems: "center", justifyContent: "center", marginRight: 8 },
+  innerDot:  { width: 11, height: 11, borderRadius: 6 },
+  label:     { fontSize: 15 },
 });
 
-// ─── Main Screen ──────────────────────────────────────────────────────────────
+// ─── Main Screen ────────────────────────────────────────────────────────────
+const ROLES = ["Admin", "Sub Admin"];
+const NETWORKS = ["Network A", "Network B", "Network C"];
+
 export default function AddSubAdminScreen() {
   const navigation = useNavigation<any>();
   const { colors } = useLang();
+  const insets = useSafeAreaInsets();
 
   const [role,          setRole]          = useState("");
-  const [isNewUser,     setIsNewUser]     = useState(true);
   const [fullName,      setFullName]      = useState("");
   const [email,         setEmail]         = useState("");
-  const [phone,         setPhone]         = useState("");
-  const [cnic,          setCnic]          = useState("");
-  const [country,       setCountry]       = useState("Pakistan");
+  const [dob,           setDob]           = useState("");
   const [password,      setPassword]      = useState("");
   const [confirmPass,   setConfirmPass]   = useState("");
   const [showPass,      setShowPass]      = useState(false);
   const [showConfirm,   setShowConfirm]   = useState(false);
+  const [network,       setNetwork]       = useState("");
+  const [phone,         setPhone]         = useState("");
+  const [address,       setAddress]       = useState("");
+  const [idType,        setIdType]        = useState<"CNIC" | "Passport" | "">("");
+  const [cnic,          setCnic]          = useState("");
+  const [passportNumber, setPassportNumber] = useState("");
+  const [country,       setCountry]       = useState("Pakistan");
+
   const [loading,       setLoading]       = useState(false);
   const [orgFhirId,     setOrgFhirId]     = useState<string | null>(null);
   const [loadingOrg,    setLoadingOrg]    = useState(true);
+  const [orgError,      setOrgError]      = useState<string | null>(null);
 
-  // Guard against "GO_BACK was not handled by any navigator" — this fires
-  // when the screen has no previous screen in its own stack (e.g. it was
-  // reached via navigation.reset(), or it's the first screen pushed).
-  // Falls back to a known route instead of silently failing.
   const goBackSafe = () => {
     if (navigation.canGoBack()) {
       navigation.goBack();
@@ -261,65 +277,202 @@ export default function AddSubAdminScreen() {
     }
   };
 
-  useEffect(() => {
-    (async () => {
-      try {
-        const token = await AsyncStorage.getItem("fdh_access_token");
-        const res   = await fetch(`${API_BASE}/api/v1/Corporate/me/employee-details`, {
-          headers: { Authorization: `Bearer ${token}`, Accept: "application/json" },
-        });
-        const json  = await res.json();
-        const id    = json?.data?.fhirOrganizationId ?? json?.data?.organizationFhirId ?? null;
-        setOrgFhirId(id);
-      } catch (e) {
-        console.warn("Could not fetch org fhir id:", e);
-      } finally {
-        setLoadingOrg(false);
+  // isValidOrgId: explicitly rejects null/undefined/0/"" — a plain "??"
+  // chain would let a stray 0 slip through as if it were a real id, which
+  // is exactly what caused "Organization 0 does not exist" previously.
+  const isValidOrgId = (v: any) => {
+    if (v === null || v === undefined || v === "") return false;
+    const n = Number(v);
+    return !Number.isNaN(n) && n > 0;
+  };
+
+  // Fetches the org id fresh from the backend — used as the final fallback
+  // when nothing usable is found in route params or stored user data.
+  const fetchOrgIdFromBackend = async (): Promise<string | null> => {
+    try {
+      const token = await AsyncStorage.getItem("fdh_access_token");
+      const appId = (await AsyncStorage.getItem("fdh_application_id")) ?? "1";
+
+      const res = await fetch(`${API_BASE}/api/v1/Corporate/list?page=1&pageSize=1`, {
+        headers: {
+          Authorization: `Bearer ${token}`,
+          Accept: "application/json",
+          ApplicationId: appId,
+        },
+      });
+
+      if (!res.ok) {
+        console.warn("[AddSubAdmin] /Corporate/list failed with status", res.status);
+        return null;
       }
-    })();
+
+      const json = await res.json();
+      const first = json?.data?.[0] ?? json?.items?.[0] ?? null;
+      const fallbackId =
+        first?.organizationFhirId ?? first?.fhirOrganizationId ?? first?.id ?? null;
+
+      return isValidOrgId(fallbackId) ? String(fallbackId) : null;
+    } catch (e) {
+      console.warn("[AddSubAdmin] Error fetching org list from backend:", e);
+      return null;
+    }
+  };
+
+  const resolveOrgFhirId = async () => {
+    setLoadingOrg(true);
+    setOrgError(null);
+    try {
+      // 1. Check if an org id was passed in via navigation params
+      const paramOrgId =
+        (navigation.getState?.()?.routes ?? [])
+          .find((r: any) => r.name === "AddSubAdmin")?.params?.organizationFhirId ?? null;
+
+      if (isValidOrgId(paramOrgId)) {
+        setOrgFhirId(String(paramOrgId));
+        setLoadingOrg(false);
+        return;
+      }
+
+      // 2. Check the logged-in user's stored profile
+      const userStr = await AsyncStorage.getItem("fdh_user");
+      const user = userStr ? JSON.parse(userStr) : null;
+
+      console.log("[AddSubAdmin] fdh_user contents:", user);
+
+      const candidates = [
+        user?.organizationFhirId,
+        user?.fhirOrganizationId,
+        user?.corporateOrgFhirId,
+        user?.organization?.fhirId,
+        user?.organization?.id,
+      ];
+      const id = candidates.find(isValidOrgId) ?? null;
+
+      if (isValidOrgId(id)) {
+        setOrgFhirId(String(id));
+        setLoadingOrg(false);
+        return;
+      }
+
+      // 3. Nothing local — fetch a real org id from the backend directly
+      const backendId = await fetchOrgIdFromBackend();
+
+      if (isValidOrgId(backendId)) {
+        setOrgFhirId(backendId);
+      } else {
+        console.warn("[AddSubAdmin] Could not resolve a valid org id from params, fdh_user, or backend.", {
+          paramOrgId, user,
+        });
+        setOrgFhirId(null);
+        setOrgError(
+          "We couldn't determine which organization this admin belongs to. " +
+          "Please go back and re-enter this screen, or contact support if the issue persists."
+        );
+      }
+    } catch (e) {
+      console.warn("[AddSubAdmin] Could not resolve org fhir id:", e);
+      setOrgFhirId(null);
+      setOrgError("Something went wrong while loading organization details. Please try again.");
+    } finally {
+      setLoadingOrg(false);
+    }
+  };
+
+  useEffect(() => {
+    resolveOrgFhirId();
   }, []);
 
   const handleSubmit = async () => {
-    if (!role || !fullName.trim() || !email.trim() || !password.trim()) {
+    if (
+      !role || !fullName.trim() || !email.trim() || !dob.trim() ||
+      !password.trim() || !network || !phone.trim() || !address.trim() ||
+      !idType
+    ) {
       Alert.alert("Missing Fields", "Please fill in all required fields.");
+      return;
+    }
+    if (idType === "CNIC" && !cnic.trim()) {
+      Alert.alert("Missing Fields", "Please enter your CNIC.");
+      return;
+    }
+    if (idType === "Passport" && !passportNumber.trim()) {
+      Alert.alert("Missing Fields", "Please enter your Passport Number.");
       return;
     }
     if (password !== confirmPass) {
       Alert.alert("Password Mismatch", "Password and Confirm Password do not match.");
       return;
     }
-    if (!orgFhirId) {
-      Alert.alert("Error", "Organization ID not found. Please try again.");
+    if (!orgFhirId || Number(orgFhirId) <= 0) {
+      Alert.alert(
+        "Error",
+        "Organization ID not found. Please go back and re-enter this screen, or contact support if the issue persists."
+      );
       return;
     }
-    const [firstName, ...rest] = fullName.trim().split(" ");
-    const lastName = rest.join(" ");
 
     try {
       setLoading(true);
       const token = await AsyncStorage.getItem("fdh_access_token");
-      const res   = await fetch(`${API_BASE}/api/v1/Corporate/${orgFhirId}/sub-admins`, {
+      const appId = (await AsyncStorage.getItem("fdh_application_id")) ?? "1";
+
+      const isAdminRole = role === "Admin";
+
+      const payload = {
+        applicationId: parseInt(appId, 10),
+        languageCode: "en",
+        admin: {
+          cnic: idType === "CNIC" ? cnic.trim() : "",
+          passportNumber: idType === "Passport" ? passportNumber.trim() : "",
+          isNewUser: true,
+          fullName: fullName.trim(),
+          email: email.trim(),
+          mobile: phone.trim(),
+          password: password.trim(),
+          country: country.trim(),
+          dateOfBirth: dob.trim(),
+          address: address.trim(),
+          network,
+        },
+      };
+
+      const endpoint = isAdminRole
+        ? `${API_BASE}/api/v1/Corporate/${orgFhirId}/admins`
+        : `${API_BASE}/api/v1/Corporate/${orgFhirId}/sub-admins`;
+
+      console.log("[AddSubAdmin] SUBMIT — orgFhirId:", orgFhirId, typeof orgFhirId, "endpoint:", endpoint);
+
+      const res = await fetch(endpoint, {
         method: "POST",
         headers: {
           Authorization: `Bearer ${token}`,
           "Content-Type": "application/json",
           Accept: "application/json",
+          ApplicationId: appId,
         },
-        body: JSON.stringify({
-          role, cnic: cnic.trim(), firstName, lastName,
-          email: email.trim(), phone: phone.trim(),
-          password: password.trim(), country: country.trim(),
-        }),
+        body: JSON.stringify(payload),
       });
-      const json = await res.json();
+
+      const raw = await res.text();
+      let json: any = null;
+      try { json = raw ? JSON.parse(raw) : null; } catch { /* non-JSON response */ }
+
       if (res.ok) {
-        Alert.alert("Success", json?.message ?? "Sub Admin registered successfully.", [
+        Alert.alert("Success", json?.message ?? "Registered successfully.", [
           { text: "OK", onPress: goBackSafe },
         ]);
       } else {
-        Alert.alert("Failed", json?.message ?? "Could not register sub admin.");
+        const detail =
+          json?.message ??
+          json?.title ??
+          (Array.isArray(json?.errors) ? json.errors.join(", ") : json?.errors) ??
+          raw ??
+          `Request failed with status ${res.status}`;
+        console.warn("[AddSubAdmin] Register failed:", res.status, payload, json ?? raw);
+        Alert.alert("Failed", `Could not register.\n\n${detail}`);
       }
     } catch (e: any) {
+      console.warn("[AddSubAdmin] Network/JS error:", e);
       Alert.alert("Error", e?.message ?? "Network error.");
     } finally {
       setLoading(false);
@@ -327,132 +480,206 @@ export default function AddSubAdminScreen() {
   };
 
   return (
-    <SafeAreaView style={{ flex: 1, backgroundColor: colors.background }}>
+    <View style={{ flex: 1, backgroundColor: colors.background }}>
+      <StatusBar
+        barStyle="dark-content"
+        backgroundColor={colors.background}
+        translucent
+      />
 
-      {/* Header — Hospital Groups style */}
       <ScreenHeader
         title="Add Sub Admin"
         subtitle="Register a new admin or sub admin"
         onBack={goBackSafe}
         colors={colors}
+        topInset={insets.top}
       />
 
       {loadingOrg ? (
         <ActivityIndicator color={colors.primary} size="large" style={{ flex: 1 }} />
+      ) : orgError ? (
+        <View style={{ flex: 1, alignItems: "center", justifyContent: "center", padding: 24 }}>
+          <Ionicons name="alert-circle-outline" size={40} color="#dc2626" style={{ marginBottom: 12 }} />
+          <Text style={{ color: colors.text, fontSize: 15, textAlign: "center", marginBottom: 20 }}>
+            {orgError}
+          </Text>
+          <TouchableOpacity
+            style={[s.submitBtn, { backgroundColor: colors.primary, paddingHorizontal: 24 }]}
+            onPress={resolveOrgFhirId}
+          >
+            <Text style={s.submitTxt}>Try Again</Text>
+          </TouchableOpacity>
+        </View>
       ) : (
         <KeyboardAvoidingView
           behavior={Platform.OS === "ios" ? "padding" : undefined}
           style={{ flex: 1 }}
         >
           <ScrollView
-            contentContainerStyle={{ padding: 16, paddingBottom: 48 }}
+            contentContainerStyle={{ padding: 16, paddingBottom: insets.bottom + 48 }}
             keyboardShouldPersistTaps="handled"
             showsVerticalScrollIndicator={false}
           >
 
-            {/* Card */}
-            <View style={[s.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
-              <Text style={[s.cardTitle, { color: colors.text }]}>
-                Register New Admin / Sub Admin
-              </Text>
-              <View style={[s.divider, { backgroundColor: colors.border }]} />
-
-              {/* Role */}
-              <View style={{ marginBottom: 14 }}>
-                <Text style={[f.label, { color: colors.textMuted, marginBottom: 6 }]}>Role *</Text>
-                <RolePicker value={role} onChange={setRole} colors={colors} />
-              </View>
-
-              {/* Is new user checkbox */}
-              <View style={{ marginBottom: 18 }}>
-                <Checkbox
-                  checked={isNewUser}
-                  onToggle={() => setIsNewUser(!isNewUser)}
-                  label="This is a new user"
-                  colors={colors}
-                />
-              </View>
-
-              {/* Full Name */}
-              <View style={{ marginBottom: 14 }}>
-                <Field
-                  label="Full Name *"
-                  value={fullName}
-                  onChange={setFullName}
-                  placeholder="Enter full name"
-                  colors={colors}
-                />
-              </View>
-
-              {/* Email + Phone */}
-              <Row>
-                <Field label="Email *"         value={email} onChange={setEmail} placeholder="Enter email address"        keyboardType="email-address" colors={colors} />
-                <Field label="Mobile Number *" value={phone} onChange={setPhone} placeholder="Enter 11-digit number"      keyboardType="phone-pad"     colors={colors} />
-              </Row>
-
-              {/* CNIC + Country */}
-              <Row>
-                <Field label="CNIC *"    value={cnic}    onChange={setCnic}    placeholder="Enter CNIC number" keyboardType="number-pad" colors={colors} />
-                <Field label="Country *" value={country} onChange={setCountry} placeholder="Country"           colors={colors} />
-              </Row>
-
-              {/* Password + Confirm */}
-              <Row>
-                <Field
-                  label="Password *"
-                  value={password}
-                  onChange={setPassword}
-                  placeholder="Enter password"
-                  secureTextEntry={!showPass}
-                  colors={colors}
-                  rightIcon={
-                    <TouchableOpacity onPress={() => setShowPass(!showPass)}>
-                      <Ionicons name={showPass ? "eye-outline" : "eye-off-outline"} size={20} color={colors.textMuted} />
-                    </TouchableOpacity>
-                  }
-                />
-                <Field
-                  label="Confirm Password *"
-                  value={confirmPass}
-                  onChange={setConfirmPass}
-                  placeholder="Re-enter password"
-                  secureTextEntry={!showConfirm}
-                  colors={colors}
-                  rightIcon={
-                    <TouchableOpacity onPress={() => setShowConfirm(!showConfirm)}>
-                      <Ionicons name={showConfirm ? "eye-outline" : "eye-off-outline"} size={20} color={colors.textMuted} />
-                    </TouchableOpacity>
-                  }
-                />
-              </Row>
-
-              {/* Register Button */}
-              <TouchableOpacity
-                style={[s.submitBtn, {
-                  backgroundColor: colors.primary,
-                  opacity: loading ? 0.7 : 1,
-                }]}
-                onPress={handleSubmit}
-                disabled={loading}
-              >
-                {loading
-                  ? <ActivityIndicator color="#fff" />
-                  : <Text style={s.submitTxt}>Register</Text>
-                }
-              </TouchableOpacity>
+            {/* Role */}
+            <View style={{ marginBottom: 18 }}>
+              <RequiredLabel text="Role *" colors={colors} style={f.label} />
+              <Dropdown
+                value={role}
+                onChange={setRole}
+                options={ROLES}
+                placeholder="Select Role"
+                colors={colors}
+              />
             </View>
+
+            {/* Full Name */}
+            <View style={{ marginBottom: 18 }}>
+              <Field
+                label="Full Name *"
+                value={fullName}
+                onChange={setFullName}
+                placeholder="Enter full name"
+                colors={colors}
+              />
+            </View>
+
+            {/* Email + Date of Birth */}
+            <Row>
+              <Field label="Email *"         value={email} onChange={setEmail} placeholder="admin@example" keyboardType="email-address" colors={colors} />
+              <Field label="Date of Birth *" value={dob}   onChange={setDob}   placeholder="MM/DD/YYYY"                                  colors={colors} />
+            </Row>
+
+            {/* Password + Confirm */}
+            <Row>
+              <Field
+                label="Password *"
+                value={password}
+                onChange={setPassword}
+                placeholder="Min. 6 chars"
+                secureTextEntry={!showPass}
+                colors={colors}
+                rightIcon={
+                  <TouchableOpacity onPress={() => setShowPass(!showPass)}>
+                    <Ionicons name={showPass ? "eye-outline" : "eye-off-outline"} size={20} color={colors.textMuted} />
+                  </TouchableOpacity>
+                }
+              />
+              <Field
+                label="Confirm Password *"
+                value={confirmPass}
+                onChange={setConfirmPass}
+                placeholder="Confirm"
+                secureTextEntry={!showConfirm}
+                colors={colors}
+                rightIcon={
+                  <TouchableOpacity onPress={() => setShowConfirm(!showConfirm)}>
+                    <Ionicons name={showConfirm ? "eye-outline" : "eye-off-outline"} size={20} color={colors.textMuted} />
+                  </TouchableOpacity>
+                }
+              />
+            </Row>
+
+            {/* Network + Phone Number */}
+            <View style={{ flexDirection: "row", gap: 12, marginBottom: 18 }}>
+              <View style={{ flex: 1 }}>
+                <RequiredLabel text="Network *" colors={colors} style={f.label} />
+                <Dropdown
+                  value={network}
+                  onChange={setNetwork}
+                  options={NETWORKS}
+                  placeholder="Select Network"
+                  colors={colors}
+                />
+              </View>
+              <Field
+                label="Phone Number *"
+                value={phone}
+                onChange={setPhone}
+                placeholder="+923XXXXXXXXX"
+                keyboardType="phone-pad"
+                colors={colors}
+              />
+            </View>
+
+            {/* Address */}
+            <View style={{ marginBottom: 18 }}>
+              <Field
+                label="Address *"
+                value={address}
+                onChange={setAddress}
+                placeholder="Full address"
+                colors={colors}
+              />
+            </View>
+
+            {/* FDH ID */}
+            <View style={{ marginBottom: 18 }}>
+              <RequiredLabel text="FDH ID *" colors={colors} style={f.label} />
+              <Text style={{ color: "#dc2626", fontSize: 13, marginBottom: 12 }}>
+                <Text style={{ fontWeight: "700" }}>Note:: </Text>
+                CNIC or Passport Number will be used as FDH ID
+              </Text>
+
+              <View style={{ flexDirection: "row", marginBottom: idType ? 12 : 0 }}>
+                <RadioOption
+                  selected={idType === "CNIC"}
+                  onSelect={() => setIdType("CNIC")}
+                  label="CNIC"
+                  colors={colors}
+                />
+                <RadioOption
+                  selected={idType === "Passport"}
+                  onSelect={() => setIdType("Passport")}
+                  label="Passport"
+                  colors={colors}
+                />
+              </View>
+
+              {idType === "CNIC" && (
+                <Field
+                  label=""
+                  value={cnic}
+                  onChange={setCnic}
+                  placeholder="Enter CNIC number"
+                  keyboardType="number-pad"
+                  colors={colors}
+                />
+              )}
+              {idType === "Passport" && (
+                <Field
+                  label=""
+                  value={passportNumber}
+                  onChange={setPassportNumber}
+                  placeholder="Enter Passport number"
+                  colors={colors}
+                />
+              )}
+            </View>
+
+            {/* Register Button */}
+            <TouchableOpacity
+              style={[s.submitBtn, {
+                backgroundColor: colors.primary,
+                opacity: loading ? 0.7 : 1,
+              }]}
+              onPress={handleSubmit}
+              disabled={loading}
+            >
+              {loading
+                ? <ActivityIndicator color="#fff" />
+                : <Text style={s.submitTxt}>Register</Text>
+              }
+            </TouchableOpacity>
 
           </ScrollView>
         </KeyboardAvoidingView>
       )}
-    </SafeAreaView>
+    </View>
   );
 }
 
 const s = StyleSheet.create({
-  card:      { borderRadius: 16, borderWidth: 1, padding: 20, marginBottom: 16 },
-  cardTitle: { fontSize: 18, fontWeight: "800", marginBottom: 14 },
-  divider:   { height: StyleSheet.hairlineWidth, marginBottom: 20 },
   submitBtn: { borderRadius: 12, paddingVertical: 16, alignItems: "center", marginTop: 8 },
   submitTxt: { color: "#fff", fontWeight: "800", fontSize: 16 },
 });

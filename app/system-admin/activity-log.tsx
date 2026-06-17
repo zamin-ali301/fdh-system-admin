@@ -7,16 +7,16 @@ import { useNavigation } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import React, { useCallback, useEffect, useState } from "react";
 import {
-    ActivityIndicator,
-    Image,
-    Modal,
-    Platform,
-    ScrollView,
-    StyleSheet,
-    Text,
-    TextInput,
-    TouchableOpacity,
-    View,
+  ActivityIndicator,
+  Image,
+  Modal,
+  Platform,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  View,
 } from "react-native";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import ProfileSwitcher from "../../components/ProfileSwitcher";
@@ -428,9 +428,6 @@ export default function ActivityLogScreen() {
             {activeFilterCount > 0 && (
               <View style={s.filterBadge}><Text style={s.filterBadgeText}>{activeFilterCount}</Text></View>
             )}
-          </TouchableOpacity>
-          <TouchableOpacity onPress={() => fetchLogs(page)} style={s.filterIconBtn}>
-            <Ionicons name="refresh-outline" size={20} color={colors.primary} />
           </TouchableOpacity>
         </View>
 

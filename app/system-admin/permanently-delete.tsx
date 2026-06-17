@@ -1,6 +1,7 @@
 // app/system-admin/perm-delete.tsx
-import Ionicons from "react-native-vector-icons/Ionicons";
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import { useNavigation } from "@react-navigation/native";
+import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator, Alert, FlatList, Modal,
@@ -8,9 +9,8 @@ import {
   TouchableOpacity, View,
 } from "react-native";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
+import Ionicons from "react-native-vector-icons/Ionicons";
 import { useLang } from "../../context/LangContext";
-import { useNavigation } from "@react-navigation/native";
-import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import type { RootStackParamList } from "../../navigation/types";
 
 const API_BASE = "http://68.178.167.169/fdh";
@@ -182,21 +182,43 @@ export default function PermanentlyDeleteScreen() {
     raw:      u,
   });
 
+  // ── Dedupe helper — search endpoints sometimes return the same user twice
+  // (e.g. one match on name, one on fdhId). Keyed on userId → username → email,
+  // whichever is present first, so we never render duplicate FlatList keys. ──
+  const dedupeRecords = (list: PatientRecord[]): PatientRecord[] => {
+    const seen = new Set<string>();
+    return list.filter((r) => {
+      const key = r.userId || r.username || r.email;
+      if (!key || seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+  };
+
   // ── Fetch ─────────────────────────────────────────────────────────────────
-  const fetchRecords = useCallback(async () => {
+  const fetchRecords = useCallback(async (searchTerm: string, pageArg: number, perPageArg: number) => {
     try {
       setLoading(true); setError(null);
       const appId = await getApplicationId();
       let json: any;
 
-      if (search.trim()) {
-        // Server-side search — always page 1 in terms of API call params,
-        // but we pass the current page so server can paginate if it supports it.
+      const trimmed = searchTerm.trim();
+
+      if (trimmed) {
+        // Send the same query text under every plausible field name the
+        // backend's search endpoint might require (it may validate on
+        // `username`/`userName` specifically rather than a generic `search`
+        // param), so the "username is required" validation error can't fire
+        // regardless of which key the API actually expects.
         const params = new URLSearchParams({
-          search:        search.trim(),
-          page:          String(page),
-          pageNumber:    String(page),
-          pageSize:      String(perPage),
+          search:        trimmed,
+          username:      trimmed,
+          userName:      trimmed,
+          name:          trimmed,
+          query:         trimmed,
+          page:          String(pageArg),
+          pageNumber:    String(pageArg),
+          pageSize:      String(perPageArg),
           applicationId: appId,
         });
         const res = await fetch(
@@ -210,13 +232,13 @@ export default function PermanentlyDeleteScreen() {
           method: "POST",
           headers: await authHeaders(),
           body: JSON.stringify({
-            page,
-            pageNumber:     page,
-            pageIndex:      page - 1,
-            pageSize:       perPage,
-            recordsPerPage: perPage,
-            limit:          perPage,
-            offset:         (page - 1) * perPage,
+            page:           pageArg,
+            pageNumber:     pageArg,
+            pageIndex:      pageArg - 1,
+            pageSize:       perPageArg,
+            recordsPerPage: perPageArg,
+            limit:          perPageArg,
+            offset:         (pageArg - 1) * perPageArg,
             applicationId:  Number(appId),
           }),
         });
@@ -226,19 +248,19 @@ export default function PermanentlyDeleteScreen() {
 
       if (__DEV__) console.log("[PermDelete] raw:", JSON.stringify(json).slice(0, 500));
 
-      const raw    = extractList(json);
-      const total  = extractTotal(json, raw.length);
-      const mapped = raw.map(mapRecord);
+      const raw     = extractList(json);
+      const total   = extractTotal(json, raw.length);
+      const mapped  = dedupeRecords(raw.map(mapRecord));
 
       if (__DEV__) console.log("[PermDelete] rows:", mapped.length, "total:", total);
 
       // If API returned everything at once — do client-side paging
-      if (mapped.length > perPage || (total > 0 && mapped.length === total && total > perPage)) {
+      if (mapped.length > perPageArg || (total > 0 && mapped.length === total && total > perPageArg)) {
         setClientPaging(true);
         allRef.current = mapped;
         setTotalCount(mapped.length);
-        const start = (page - 1) * perPage;
-        setRecords(mapped.slice(start, start + perPage));
+        const start = (pageArg - 1) * perPageArg;
+        setRecords(mapped.slice(start, start + perPageArg));
       } else {
         setClientPaging(false);
         setTotalCount(total || mapped.length);
@@ -247,7 +269,7 @@ export default function PermanentlyDeleteScreen() {
     } catch (e: any) {
       setError(e?.message ?? "Failed to load");
     } finally { setLoading(false); }
-  }, [search, page, perPage]);
+  }, []);
 
   // ── Client-side page change ───────────────────────────────────────────────
   const handlePageChange = useCallback((newPage: number) => {
@@ -256,21 +278,44 @@ export default function PermanentlyDeleteScreen() {
       const start = (newPage - 1) * perPage;
       setRecords(allRef.current.slice(start, start + perPage));
       listRef.current?.scrollToOffset({ offset: 0, animated: true });
+    } else {
+      fetchRecords(search, newPage, perPage);
     }
-  }, [clientPaging, perPage]);
+  }, [clientPaging, perPage, search, fetchRecords]);
 
-  // ── Effects ───────────────────────────────────────────────────────────────
-  // Reset paging state whenever search or perPage changes
-  useEffect(() => {
+  // ── Search input handler — resets paging synchronously (no separate
+  // effect racing the fetch effect) and fetches with page=1 immediately,
+  // so the very first keystroke always queries the correct page. ──────────
+  const handleSearchChange = useCallback((v: string) => {
+    setSearch(v);
     setPage(1);
     allRef.current = [];
     setClientPaging(false);
-  }, [search, perPage]);
+    fetchRecords(v, 1, perPage);
+  }, [perPage, fetchRecords]);
 
+  const handleClearSearch = useCallback(() => {
+    setSearch("");
+    setPage(1);
+    allRef.current = [];
+    setClientPaging(false);
+    fetchRecords("", 1, perPage);
+  }, [perPage, fetchRecords]);
+
+  const handlePerPageChange = useCallback((opt: number) => {
+    setPerPage(opt);
+    setPage(1);
+    allRef.current = [];
+    setClientPaging(false);
+    setShowPPicker(false);
+    fetchRecords(search, 1, opt);
+  }, [search, fetchRecords]);
+
+  // ── Initial load ──────────────────────────────────────────────────────────
   useEffect(() => {
-    if (clientPaging && allRef.current.length > 0) return; // already have all data
-    fetchRecords();
-  }, [fetchRecords]);
+    fetchRecords(search, page, perPage);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const totalPages = Math.max(1, Math.ceil(totalCount / perPage));
 
@@ -301,7 +346,7 @@ export default function PermanentlyDeleteScreen() {
       // Full reset so list refreshes cleanly
       allRef.current = [];
       setClientPaging(false);
-      fetchRecords();
+      fetchRecords(search, page, perPage);
     } catch (e: any) {
       Alert.alert("Error", e?.message ?? "Delete failed");
     } finally { setConfirmLoading(false); }
@@ -360,7 +405,7 @@ export default function PermanentlyDeleteScreen() {
     <SafeAreaProvider>
       <SafeAreaView style={[s.safeArea, { backgroundColor: BG }]}>
 
-        {/* ── Header (unchanged from original) ── */}
+        {/* ── Header ── */}
         <View style={[s.header, { backgroundColor: SURFACE, borderBottomColor: BORDER }]}>
           <TouchableOpacity
             style={[s.backBox, { backgroundColor: PRIMARY + "18" }]}
@@ -383,10 +428,10 @@ export default function PermanentlyDeleteScreen() {
               placeholder="Search by FDH ID or Name"
               placeholderTextColor={MUTED}
               value={search}
-              onChangeText={v => { setSearch(v); setPage(1); }}
+              onChangeText={handleSearchChange}
             />
             {search.length > 0 && (
-              <TouchableOpacity onPress={() => { setSearch(""); setPage(1); }}>
+              <TouchableOpacity onPress={handleClearSearch}>
                 <Ionicons name="close-circle" size={15} color={MUTED} />
               </TouchableOpacity>
             )}
@@ -405,7 +450,7 @@ export default function PermanentlyDeleteScreen() {
             <Text style={[s.centerTxt, { color: "#EF4444" }]}>{error}</Text>
             <TouchableOpacity
               style={[s.retryBtn, { backgroundColor: PRIMARY }]}
-              onPress={() => { allRef.current = []; setClientPaging(false); fetchRecords(); }}
+              onPress={() => { allRef.current = []; setClientPaging(false); fetchRecords(search, page, perPage); }}
             >
               <Text style={s.retryTxt}>Retry</Text>
             </TouchableOpacity>
@@ -414,7 +459,7 @@ export default function PermanentlyDeleteScreen() {
           <FlatList
             ref={listRef}
             data={records}
-            keyExtractor={r => r.userId || r.username || Math.random().toString()}
+            keyExtractor={(r, idx) => `${r.userId || r.username || r.email || "row"}-${idx}`}
             renderItem={renderRow}
             showsVerticalScrollIndicator={false}
             contentContainerStyle={s.listContent}
@@ -446,7 +491,7 @@ export default function PermanentlyDeleteScreen() {
                             <TouchableOpacity
                               key={opt}
                               style={[s.ppOpt, { borderBottomColor: BORDER }, perPage === opt && { backgroundColor: PRIMARY + "15" }]}
-                              onPress={() => { setPerPage(opt); setPage(1); setShowPPicker(false); }}
+                              onPress={() => handlePerPageChange(opt)}
                             >
                               <Text style={[s.ppOptTxt, { color: TEXT }, perPage === opt && { color: PRIMARY, fontWeight: "700" }]}>
                                 {opt}/page
@@ -624,7 +669,7 @@ function styles(colors: any, isDark: boolean) {
   return StyleSheet.create({
     safeArea:    { flex: 1 },
 
-    // Header — identical to original
+    // Header
     header:      { flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 14, paddingVertical: 12, borderBottomWidth: 1 },
     backBox:     { width: 34, height: 34, borderRadius: 8, alignItems: "center", justifyContent: "center" },
     headerTitle: { fontSize: 15, fontWeight: "700" },

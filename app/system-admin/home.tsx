@@ -5,8 +5,9 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 
 import { useNavigation } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import {
+  ActivityIndicator,
   Image,
   Modal,
   Platform,
@@ -24,6 +25,9 @@ const TAB_HEIGHT    = 70;
 const FAB_SIZE      = 64;
 const SIDEBAR_WIDTH = 240;
 
+const BASE_URL = "http://68.178.167.169/fdh";
+const API_VER  = "v1";
+
 // ✅ All routes now use the registered Stack.Screen names from App.tsx
 const SIDEBAR_ITEMS = [
   { label: "Home",                icon: "home-outline",             route: "SystemAdminHome" },
@@ -39,10 +43,12 @@ const SIDEBAR_ITEMS = [
   { label: "Reports",             icon: "bar-chart-outline",        route: "FinancialReports" },
   { label: "My Approvals",        icon: "checkmark-circle-outline", route: "Approvals" },
   { label: "Organizations",       icon: "business-outline",         route: "Organizations" },
-  { label: "Hospital Group",      icon: "medical-outline",          route: "HospitalGroup" },
+  { label: "Group Directories",   icon: "folder-person",            route: "GroupDirectories" },
   { label: "Access Rights",       icon: "key-outline",              route: "AccessRights" },
   { label: "Manage F-Pin",        icon: "lock-closed-outline",      route: "ManageFPin" },
   { label: "Send FDH-Coins",      icon: "wallet-outline",           route: "SendCoins" },
+  { label: "Roles & Rights",      icon:"shield-checkmark-outline",  route:"RolesAndRights" },
+  { label: "FDH Wallet",          icon:"wallet-outline",            route:"FdhWallet" },
 ];
 
 const SIDEBAR_BOTTOM = [
@@ -50,55 +56,80 @@ const SIDEBAR_BOTTOM = [
   { label: "Profile",  icon: "person-outline",   route: "SystemAdminProfile" },
 ];
 
-// ── Hospital Building Icon ─────────────────────────────────────────────────
-function HospitalGroupIcon({ size = 44, color }: { size?: number; color: string }) {
-  const s = size;
-  const w = "#fff";
+// ── Notification types ──────────────────────────────────────────────────────
+type NotificationItem = {
+  id:        string;
+  title:     string;
+  message:   string;
+  type:      string;
+  isRead:    boolean;
+  createdAt: string;
+};
 
-  const groundH = s * 0.07;
-  const groundY = s * 0.93;
-  const ctW = s * 0.38;
-  const ctH = s * 0.68;
-  const ctL = (s - ctW) / 2;
-  const ctT = s * 0.25;
-  const ctR = s * 0.06;
-  const circR  = s * 0.20;
-  const circCX = s / 2;
-  const circCY = ctT - circR * 0.15;
-  const cxBarW = circR * 0.50;
-  const cxBarH = circR * 1.10;
-  const doorW = ctW * 0.44;
-  const doorH = ctH * 0.34;
-  const doorL = ctL + (ctW - doorW) / 2;
-  const doorT = ctT + ctH - doorH;
-  const doorR = doorW * 0.12;
-  const wingW = s * 0.22;
-  const wingH = s * 0.46;
-  const wingT = ctT + ctH - wingH;
-  const wingR = s * 0.04;
-  const leftWingL  = ctL - wingW - s * 0.03;
-  const rightWingL = ctL + ctW + s * 0.03;
-  const wSize = wingW * 0.26;
-  const wGap  = (wingW - wSize * 2) / 3;
-  const wRowY = [wingT + wingH * 0.14, wingT + wingH * 0.14 + wSize + wGap * 0.9];
+function fmtRelative(val: any): string {
+  if (!val) return "";
+  try {
+    const d = new Date(val);
+    const diffMs = Date.now() - d.getTime();
+    const mins = Math.floor(diffMs / 60000);
+    if (mins < 1) return "Just now";
+    if (mins < 60) return `${mins}m ago`;
+    const hrs = Math.floor(mins / 60);
+    if (hrs < 24) return `${hrs}h ago`;
+    const days = Math.floor(hrs / 24);
+    if (days < 7) return `${days}d ago`;
+    return d.toLocaleDateString("en-US", { month: "short", day: "numeric" });
+  } catch { return ""; }
+}
 
+function mapNotification(raw: any): NotificationItem {
+  return {
+    id:        String(raw?.id ?? raw?.notificationId ?? Math.random()),
+    title:     raw?.title ?? raw?.notificationType ?? raw?.type ?? "Notification",
+    message:   raw?.message ?? raw?.body ?? raw?.description ?? "",
+    type:      raw?.notificationType ?? raw?.type ?? "",
+    isRead:    !!(raw?.isRead ?? raw?.read),
+    createdAt: raw?.createdAt ?? raw?.createdOn ?? raw?.date ?? "",
+  };
+}
+
+function extractNotifRows(data: any): any[] {
+  if (Array.isArray(data)) return data;
+  if (!data || typeof data !== "object") return [];
+  const candidates = [
+    data?.items, data?.data?.items,
+    data?.notifications, data?.data?.notifications,
+    data?.results, data?.data?.results,
+    data?.records, data?.data?.records,
+    data?.data,
+  ];
+  for (const c of candidates) {
+    if (Array.isArray(c) && c.length > 0) return c;
+  }
+  return [];
+}
+
+function extractUnreadCount(data: any): number {
+  if (!data || typeof data !== "object") return 0;
+  const candidates = [
+    data?.unreadCount, data?.count, data?.total,
+    data?.data?.unreadCount, data?.data?.count, data?.data?.total,
+  ];
+  for (const c of candidates) {
+    const n = Number(c);
+    if (!isNaN(n) && n >= 0) return n;
+  }
+  return 0;
+}
+
+// ── Folder-with-person Icon (Group Directories) ────────────────────────────
+function FolderPersonIcon({ size = 44, color }: { size?: number; color: string }) {
   return (
-    <View style={{ width: s, height: s }}>
-      <View style={{ position:"absolute", left: 0, top: groundY, width: s, height: groundH, backgroundColor: color, borderRadius: groundH / 2 }} />
-      <View style={{ position:"absolute", left: leftWingL, top: wingT, width: wingW, height: wingH, backgroundColor: color, borderTopLeftRadius: wingR, borderTopRightRadius: wingR }} />
-      {wRowY.map((ry, ri) => [0, 1].map(ci => (
-        <View key={`lw${ri}${ci}`} style={{ position:"absolute", left: leftWingL + wGap + ci * (wSize + wGap), top: ry, width: wSize, height: wSize, backgroundColor: w, borderRadius: 2 }} />
-      )))}
-      <View style={{ position:"absolute", left: rightWingL, top: wingT, width: wingW, height: wingH, backgroundColor: color, borderTopLeftRadius: wingR, borderTopRightRadius: wingR }} />
-      {wRowY.map((ry, ri) => [0, 1].map(ci => (
-        <View key={`rw${ri}${ci}`} style={{ position:"absolute", left: rightWingL + wGap + ci * (wSize + wGap), top: ry, width: wSize, height: wSize, backgroundColor: w, borderRadius: 2 }} />
-      )))}
-      <View style={{ position:"absolute", left: ctL, top: ctT, width: ctW, height: ctH, backgroundColor: color, borderTopLeftRadius: ctR, borderTopRightRadius: ctR }} />
-      <View style={{ position:"absolute", left: circCX - circR - 2, top: circCY - circR - 2, width: (circR + 2) * 2, height: (circR + 2) * 2, borderRadius: circR + 2, backgroundColor: w }} />
-      <View style={{ position:"absolute", left: circCX - circR * 0.82, top: circCY - circR * 0.82, width: circR * 0.82 * 2, height: circR * 0.82 * 2, borderRadius: circR, backgroundColor: color }} />
-      <View style={{ position:"absolute", left: circCX - cxBarH / 2, top: circCY - cxBarW / 2, width: cxBarH, height: cxBarW, backgroundColor: w, borderRadius: 2 }} />
-      <View style={{ position:"absolute", left: circCX - cxBarW / 2, top: circCY - cxBarH / 2, width: cxBarW, height: cxBarH, backgroundColor: w, borderRadius: 2 }} />
-      <View style={{ position:"absolute", left: doorL, top: doorT, width: doorW, height: doorH, backgroundColor: w, borderTopLeftRadius: doorR, borderTopRightRadius: doorR }} />
+    <View style={{ width: size, height: size, alignItems: "center", justifyContent: "center" }}>
+      <Ionicons name="folder-outline" size={size} color={color} />
+      <View style={{ position: "absolute", top: size * 0.32 }}>
+        <Ionicons name="person" size={size * 0.4} color={color} />
+      </View>
     </View>
   );
 }
@@ -117,6 +148,82 @@ export default function SystemAdminHomeScreen() {
   const [memberSince, setMemberSince] = useState("Jan 2024");
   const [userEmail,  setUserEmail]    = useState("");
   const [userPhone,  setUserPhone]    = useState("");
+
+  // ── Notifications ──────────────────────────────────────────────────────
+  const [notifVisible, setNotifVisible]   = useState(false);
+  const [notifLoading, setNotifLoading]   = useState(false);
+  const [notifications, setNotifications] = useState<NotificationItem[]>([]);
+  const [unreadCount, setUnreadCount]     = useState(0);
+
+  const fetchUnreadCount = useCallback(async () => {
+    try {
+      const token = await AsyncStorage.getItem("fdh_access_token");
+      if (!token) return;
+      const res = await fetch(
+        `${BASE_URL}/api/${API_VER}/CaseNotifications/unread-count`,
+        { headers: { Authorization: `Bearer ${token}`, Accept: "application/json" } }
+      );
+      if (res.ok) {
+        const data = await res.json();
+        setUnreadCount(extractUnreadCount(data));
+      }
+    } catch (e) {
+      console.warn("Could not load unread notification count:", e);
+    }
+  }, []);
+
+  const fetchNotifications = useCallback(async () => {
+    setNotifLoading(true);
+    try {
+      const token = await AsyncStorage.getItem("fdh_access_token");
+      if (!token) return;
+      const res = await fetch(
+        `${BASE_URL}/api/${API_VER}/CaseNotifications?page=1&pageSize=20`,
+        { headers: { Authorization: `Bearer ${token}`, Accept: "application/json" } }
+      );
+      if (res.ok) {
+        const data = await res.json();
+        setNotifications(extractNotifRows(data).map(mapNotification));
+      }
+    } catch (e) {
+      console.warn("Could not load notifications:", e);
+    } finally {
+      setNotifLoading(false);
+    }
+  }, []);
+
+  const openNotifications = () => {
+    setNotifVisible(true);
+    fetchNotifications();
+  };
+
+  const markAsRead = async (id: string) => {
+    setNotifications((prev) => prev.map((n) => (n.id === id ? { ...n, isRead: true } : n)));
+    setUnreadCount((c) => Math.max(0, c - 1));
+    try {
+      const token = await AsyncStorage.getItem("fdh_access_token");
+      await fetch(
+        `${BASE_URL}/api/${API_VER}/CaseNotifications/${id}/mark-read`,
+        { method: "POST", headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" } }
+      );
+    } catch (e) {
+      console.warn("Could not mark notification as read:", e);
+    }
+  };
+
+  const markAllAsRead = async () => {
+    setNotifications((prev) => prev.map((n) => ({ ...n, isRead: true })));
+    setUnreadCount(0);
+    try {
+      const token = await AsyncStorage.getItem("fdh_access_token");
+      await fetch(
+        `${BASE_URL}/api/${API_VER}/CaseNotifications/mark-all-read`,
+        { method: "POST", headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" } }
+      );
+    } catch (e) {
+      console.warn("Could not mark all notifications as read:", e);
+    }
+  };
 
   useEffect(() => {
     (async () => {
@@ -156,14 +263,16 @@ export default function SystemAdminHomeScreen() {
         console.warn("Could not load user info:", e);
       }
     })();
-  }, []);
+
+    fetchUnreadCount();
+  }, [fetchUnreadCount]);
 
   // ✅ Quick-access menu cards — using registered route names
   const menuItems = [
-    { label: "Hospital Group", icon: "hospital-group",      route: "HospitalGroup" as keyof RootStackParamList },
+    { label: "Group Directories", icon: "folder-person",       route: "GroupDirectories" as keyof RootStackParamList },
     { label: "OTP Bypass",     icon: "shield-half-outline", route: "OtpBypass"     as keyof RootStackParamList },
     { label: "Create Account", icon: "person-add-outline",  route: "CreateAccount" as keyof RootStackParamList },
-    { label: "Activity Log",   icon: "list-outline",        route: "ActivityLog"   as keyof RootStackParamList },
+    { label: "My Approvals",   icon: "list-outline",        route: "Approvals"   as keyof RootStackParamList },
   ];
 
   const s = styles(colors, isDark);
@@ -188,10 +297,10 @@ export default function SystemAdminHomeScreen() {
         onPress={() => handleNav(item.route as keyof RootStackParamList)}
         activeOpacity={0.7}
       >
-        {/* Use the same custom hospital building icon as the home screen's quick-access card */}
-        {item.route === "HospitalGroup" ? (
+        {/* Use the same folder-with-person icon as the home screen's quick-access card */}
+        {item.icon === "folder-person" ? (
           <View style={s.sidebarCustomIconWrap}>
-            <HospitalGroupIcon size={20} color={iconColor} />
+            <FolderPersonIcon size={20} color={iconColor} />
           </View>
         ) : (
           <Ionicons name={item.icon as any} size={20} color={iconColor} />
@@ -212,8 +321,16 @@ export default function SystemAdminHomeScreen() {
 
         {/* ── Header ── */}
         <View style={[s.header, { backgroundColor: colors.background }]}>
-          <TouchableOpacity style={[s.headerIcon, { backgroundColor: colors.surface }]}>
+          <TouchableOpacity
+            style={[s.headerIcon, { backgroundColor: colors.surface }]}
+            onPress={openNotifications}
+          >
             <Ionicons name="notifications-outline" size={24} color={colors.primary} />
+            {unreadCount > 0 && (
+              <View style={s.notifBadge}>
+                <Text style={s.notifBadgeText}>{unreadCount > 99 ? "99+" : unreadCount}</Text>
+              </View>
+            )}
           </TouchableOpacity>
           <TouchableOpacity
             style={[s.headerIcon, { backgroundColor: colors.surface }]}
@@ -252,8 +369,8 @@ export default function SystemAdminHomeScreen() {
                     style={[s.menuItem, { backgroundColor: colors.primaryLight }]}
                     onPress={() => handleNav(item.route)}
                   >
-                    {item.icon === "hospital-group" ? (
-                      <HospitalGroupIcon size={44} color={colors.primary} />
+                    {item.icon === "folder-person" ? (
+                      <FolderPersonIcon size={44} color={colors.primary} />
                     ) : (
                       <Ionicons name={item.icon as any} size={32} color={colors.primary} />
                     )}
@@ -367,6 +484,76 @@ export default function SystemAdminHomeScreen() {
           </View>
         </Modal>
 
+        {/* ── Notifications Modal ── */}
+        <Modal
+          visible={notifVisible}
+          transparent
+          animationType="slide"
+          onRequestClose={() => setNotifVisible(false)}
+        >
+          <TouchableOpacity style={s.modalBackdrop} activeOpacity={1} onPress={() => setNotifVisible(false)} />
+          <View style={[s.notifSheet, { backgroundColor: isDark ? "#0F172A" : "#FFFFFF" }]}>
+            <View style={s.notifHeader}>
+              <Text style={[s.notifTitle, { color: isDark ? "#F1F5F9" : "#1E293B" }]}>Notifications</Text>
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 14 }}>
+                {unreadCount > 0 && (
+                  <TouchableOpacity onPress={markAllAsRead}>
+                    <Text style={[s.notifMarkAll, { color: colors.primary }]}>Mark all read</Text>
+                  </TouchableOpacity>
+                )}
+                <TouchableOpacity style={s.notifCloseBtn} onPress={() => setNotifVisible(false)}>
+                  <Ionicons name="close" size={20} color="#B91C1C" />
+                </TouchableOpacity>
+              </View>
+            </View>
+
+            {notifLoading ? (
+              <View style={s.notifLoading}>
+                <ActivityIndicator size="small" color={colors.primary} />
+              </View>
+            ) : notifications.length === 0 ? (
+              <View style={s.notifEmpty}>
+                <Ionicons name="notifications-off-outline" size={40} color={isDark ? "#334155" : "#CBD5E1"} />
+                <Text style={[s.notifEmptyText, { color: isDark ? "#64748B" : "#94A3B8" }]}>
+                  No notifications yet
+                </Text>
+              </View>
+            ) : (
+              <ScrollView showsVerticalScrollIndicator={false} style={{ flex: 1 }}>
+                {notifications.map((n) => (
+                  <TouchableOpacity
+                    key={n.id}
+                    style={[
+                      s.notifItem,
+                      { borderBottomColor: isDark ? "#1E293B" : "#F1F5F9" },
+                      !n.isRead && { backgroundColor: colors.primary + "0C" },
+                    ]}
+                    onPress={() => !n.isRead && markAsRead(n.id)}
+                  >
+                    {!n.isRead && <View style={[s.notifDot, { backgroundColor: colors.primary }]} />}
+                    <View style={{ flex: 1 }}>
+                      <Text
+                        style={[s.notifItemTitle, { color: isDark ? "#F1F5F9" : "#1E293B" }, !n.isRead && { fontWeight: "800" }]}
+                        numberOfLines={1}
+                      >
+                        {n.title}
+                      </Text>
+                      {!!n.message && (
+                        <Text style={[s.notifItemMsg, { color: isDark ? "#94A3B8" : "#64748B" }]} numberOfLines={2}>
+                          {n.message}
+                        </Text>
+                      )}
+                      <Text style={[s.notifItemTime, { color: isDark ? "#475569" : "#94A3B8" }]}>
+                        {fmtRelative(n.createdAt)}
+                      </Text>
+                    </View>
+                  </TouchableOpacity>
+                ))}
+              </ScrollView>
+            )}
+          </View>
+        </Modal>
+
       </SafeAreaView>
     </SafeAreaProvider>
   );
@@ -385,7 +572,17 @@ function styles(colors: any, isDark: boolean) {
     headerIcon: {
       width: 40, height: 40, borderRadius: 20,
       alignItems: "center", justifyContent: "center",
+      position: "relative",
     },
+    notifBadge: {
+      position: "absolute", top: -2, right: -2,
+      minWidth: 17, height: 17, borderRadius: 9,
+      backgroundColor: "#EF4444",
+      alignItems: "center", justifyContent: "center",
+      paddingHorizontal: 3,
+      borderWidth: 1.5, borderColor: "#fff",
+    },
+    notifBadgeText: { color: "#fff", fontSize: 9, fontWeight: "800" },
 
     scrollContent: { flexGrow: 1, paddingBottom: TAB_HEIGHT + (Platform.OS === "android" ? 16 : 20) },
 
@@ -525,5 +722,39 @@ function styles(colors: any, isDark: boolean) {
     drawerIconBox: { width: 36, height: 36, borderRadius: 10, alignItems: "center", justifyContent: "center" },
     drawerFooter:     { padding: 20, alignItems: "center" },
     drawerFooterText: { fontSize: 11, textAlign: "center", lineHeight: 16 },
+
+    // ── Notifications sheet ──
+    notifSheet: {
+      position: "absolute", top: 0, right: 0, left: 0,
+      maxHeight: "75%",
+      borderBottomLeftRadius: 20, borderBottomRightRadius: 20,
+      paddingTop: Platform.OS === "android" ? 40 : 60,
+      paddingHorizontal: 4,
+      shadowColor: "#000", shadowOffset: { width: 0, height: 6 },
+      shadowOpacity: 0.15, shadowRadius: 14, elevation: 20,
+    },
+    notifHeader: {
+      flexDirection: "row", justifyContent: "space-between", alignItems: "center",
+      paddingHorizontal: 18, paddingBottom: 12,
+    },
+    notifTitle:   { fontSize: 17, fontWeight: "800" },
+    notifMarkAll: { fontSize: 12, fontWeight: "700" },
+    notifLoading: { paddingVertical: 40, alignItems: "center" },
+    notifEmpty:   { paddingVertical: 50, alignItems: "center", gap: 10 },
+    notifEmptyText: { fontSize: 13 },
+    notifItem: {
+      flexDirection: "row", alignItems: "flex-start", gap: 10,
+      paddingHorizontal: 18, paddingVertical: 12,
+      borderBottomWidth: 1,
+    },
+    notifDot: { width: 7, height: 7, borderRadius: 4, marginTop: 6 },
+    notifItemTitle: { fontSize: 13, fontWeight: "600", marginBottom: 2 },
+    notifItemMsg:   { fontSize: 12, lineHeight: 16, marginBottom: 4 },
+    notifItemTime:  { fontSize: 10 },
+    notifCloseBtn: {
+      width: 30, height: 30, borderRadius: 15,
+      backgroundColor: "#FCA5A5",
+      alignItems: "center", justifyContent: "center",
+    },
   });
 }

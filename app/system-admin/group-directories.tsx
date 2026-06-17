@@ -28,10 +28,15 @@ const API_BASE = "http://68.178.167.169/fdh";
 const API_VER  = "1";
 const SCREEN_W = Dimensions.get("window").width;
 
+// ── Group type tabs ─────────────────────────────────────────────────────────
+type GroupType = "Hospital" | "Lab" | "Pharmacy";
+const GROUP_TABS: GroupType[] = ["Hospital", "Lab", "Pharmacy"];
+
 interface GroupAdmin  { userId: number; fullName: string; fdhId?: string; }
 interface Branch { organizationId: string; name: string; addedAt?: string; }
 interface HospitalGroup {
   groupId: string; name: string; info?: string; remarks?: string;
+  groupType: GroupType;
   createdAt: string;
   createdBy?: string;
   updatedAt?: string;
@@ -71,6 +76,14 @@ const readErrorBody = async (res: Response): Promise<string> => {
       return json?.message ?? json?.Message ?? json?.error ?? json?.title ?? JSON.stringify(json);
     } catch { return text || `HTTP ${res.status}`; }
   } catch { return `HTTP ${res.status}`; }
+};
+
+// Normalise whatever the API sends (type / groupType / category …) into our GroupType union
+const normaliseGroupType = (raw: any): GroupType => {
+  const v = String(raw ?? "").trim().toLowerCase();
+  if (v.startsWith("lab")) return "Lab";
+  if (v.startsWith("pharm")) return "Pharmacy";
+  return "Hospital"; // default / fallback
 };
 
 const PER_PAGE_OPTIONS = [10, 20, 50];
@@ -132,6 +145,9 @@ export default function HospitalGroupScreen() {
   const isDark = theme === "dark";
   const s = styles(colors, isDark);
 
+  // Active tab — Hospital / Lab / Pharmacy
+  const [activeTab, setActiveTab] = useState<GroupType>("Hospital");
+
   const [allGroups, setAllGroups] = useState<HospitalGroup[]>([]);
   const [groups,    setGroups]    = useState<HospitalGroup[]>([]);
   const [loading,   setLoading]   = useState(true);
@@ -151,6 +167,7 @@ export default function HospitalGroupScreen() {
   const [groupName,    setGroupName]    = useState("");
   const [groupInfo,    setGroupInfo]    = useState("");
   const [groupRemarks, setGroupRemarks] = useState("");
+  const [groupTypeSel, setGroupTypeSel] = useState<GroupType>("Hospital");
   const [step1Loading, setStep1Loading] = useState(false);
 
   // modal 2
@@ -175,12 +192,20 @@ export default function HospitalGroupScreen() {
   const [branchLoading,    setBranchLoading]    = useState(false);
 
   // ── Fetch ALL data once, then slice client-side ───────────────────
+  // ── Fetch data for the active tab, then slice client-side for pagination ───
   const fetchGroups = useCallback(async () => {
     try {
       setLoading(true); setError(null);
-      const params = new URLSearchParams({ page: "1", pageSize: "1000" });
+      const params = new URLSearchParams({ pageNumber: "1", pageSize: "1000" });
       if (search.trim()) params.set("search", search.trim());
-      const res  = await fetch(`${API_BASE}/api/v${API_VER}/HospitalGroup/List?${params}`, { headers: await authHeaders() });
+      // Hospital tab = no organizationType filter; Lab / Pharmacy pass it explicitly
+      if (activeTab === "Lab") params.set("organizationType", "Lab");
+      else if (activeTab === "Pharmacy") params.set("organizationType", "pharmacy");
+
+      const res = await fetch(
+        `${API_BASE}/api/v${API_VER}/HospitalGroup/List?${params}`,
+        { headers: await authHeaders() }
+      );
       if (!res.ok) throw new Error(`Server error ${res.status}`);
       const json = await res.json();
       const rawItems: any[] =
@@ -193,6 +218,7 @@ export default function HospitalGroupScreen() {
         name:      g.groupName  ?? g.name       ?? "—",
         info:      g.info       ?? g.description ?? "",
         remarks:   g.remarks    ?? g.notes       ?? "",
+        groupType: normaliseGroupType(g.groupType ?? g.type ?? g.category ?? g.groupCategory ?? g.organizationType),
         createdAt: g.submittedDate ?? g.createdAt ?? g.CreatedAt ?? g.dateCreated ?? g.created_at ?? "",
         createdBy: g.createdBy  ?? g.CreatedBy   ?? g.createdByName ?? g.createdByUser?.fullName ?? "",
         updatedAt: g.updatedAt  ?? g.UpdatedAt   ?? g.modifiedAt    ?? g.lastModified   ?? "",
@@ -213,17 +239,23 @@ export default function HospitalGroupScreen() {
     } catch (e: any) {
       setError(e?.message ?? "Failed to load");
     } finally { setLoading(false); }
-  }, [search]);
+  }, [search, activeTab]);
+
+  // tabGroups no longer needs to filter — allGroups is already tab-scoped
+  const tabGroups = allGroups;
 
   useEffect(() => {
     const start = (page - 1) * perPage;
-    setGroups(allGroups.slice(start, start + perPage));
+    setGroups(tabGroups.slice(start, start + perPage));
     listRef.current?.scrollToOffset?.({ offset: 0, animated: false });
-  }, [allGroups, page, perPage]);
+  }, [allGroups, activeTab, page, perPage]);
 
   useEffect(() => { fetchGroups(); }, [fetchGroups]);
 
-  const total      = allGroups.length;
+  // Reset to page 1 whenever the active tab changes
+  useEffect(() => { setPage(1); }, [activeTab]);
+
+  const total      = tabGroups.length;
   const totalPages = Math.max(1, Math.ceil(total / perPage));
 
   const fetchGroupDetail = async (groupId: string): Promise<Partial<HospitalGroup>> => {
@@ -264,11 +296,13 @@ export default function HospitalGroupScreen() {
 
   const openCreate = () => {
     setEditingId(null); setGroupName(""); setGroupInfo(""); setGroupRemarks("");
+    setGroupTypeSel(activeTab); // default new group to whichever tab is open
     setStep1Open(true);
   };
 
   const openEdit = async (g: HospitalGroup) => {
     setEditingId(g.groupId); setGroupName(g.name); setGroupInfo(g.info ?? ""); setGroupRemarks(g.remarks ?? "");
+    setGroupTypeSel(g.groupType);
     const detail = await fetchGroupDetail(g.groupId);
     setCurAdmins(detail.admins ?? g.admins); setCurBranches(detail.branches ?? g.branches);
     setStep2GroupId(g.groupId); setStep2GroupName(g.name);
@@ -290,6 +324,7 @@ export default function HospitalGroupScreen() {
             groupId: editingId, name: groupName.trim(), groupName: groupName.trim(),
             info: groupInfo.trim(), description: groupInfo.trim(),
             remarks: groupRemarks.trim(), notes: groupRemarks.trim(),
+            groupType: groupTypeSel, type: groupTypeSel,
           })});
         if (!res.ok) throw new Error(`Update failed (${res.status}): ${await readErrorBody(res)}`);
         const existing = allGroups.find(g => g.groupId === editingId);
@@ -300,6 +335,7 @@ export default function HospitalGroupScreen() {
             name: groupName.trim(), groupName: groupName.trim(),
             info: groupInfo.trim(), description: groupInfo.trim(),
             remarks: groupRemarks.trim(), notes: groupRemarks.trim(),
+            groupType: groupTypeSel, type: groupTypeSel,
           })});
         if (!res.ok) throw new Error(`Create failed (${res.status}): ${await readErrorBody(res)}`);
         const json = await res.json();
@@ -543,9 +579,26 @@ export default function HospitalGroupScreen() {
             <Ionicons name="arrow-back" size={18} color={colors.primary} />
           </TouchableOpacity>
           <View style={{ flex: 1 }}>
-            <Text style={s.headerTitle}>Hospital Groups</Text>
-            <Text style={s.headerSub}>Manage groups, admins and branches</Text>
+            <Text style={s.headerTitle}>Group Directories</Text>
+            <Text style={s.headerSub}>Manage hospital, lab, and pharmacy group networks.</Text>
           </View>
+        </View>
+
+        {/* Tabs — Hospital / Lab / Pharmacy */}
+        <View style={s.tabRow}>
+          {GROUP_TABS.map(tab => (
+            <TouchableOpacity
+              key={tab}
+              style={s.tabBtn}
+              onPress={() => setActiveTab(tab)}
+              activeOpacity={0.7}
+            >
+              <Text style={[s.tabTxt, activeTab === tab && { color: colors.primary, fontWeight: "700" }]}>
+                {tab}
+              </Text>
+              {activeTab === tab && <View style={[s.tabIndicator, { backgroundColor: colors.primary }]} />}
+            </TouchableOpacity>
+          ))}
         </View>
 
         {/* Search + New Group button on same row */}
@@ -596,7 +649,7 @@ export default function HospitalGroupScreen() {
             ListEmptyComponent={
               <View style={s.centerState}>
                 <Ionicons name="medical-outline" size={40} color={isDark ? "#334155" : "#CBD5E1"} />
-                <Text style={s.centerText}>No groups found</Text>
+                <Text style={s.centerText}>No {activeTab.toLowerCase()} groups found</Text>
               </View>
             }
             ListFooterComponent={
@@ -655,10 +708,32 @@ export default function HospitalGroupScreen() {
                 <Text style={[s.mTitle, { color: colors.primary }]}>
                   {editingId ? "Edit Group" : "New group"}
                 </Text>
-                <TouchableOpacity onPress={() => setStep1Open(false)}>
-                  <Ionicons name="close-circle-outline" size={24} color={isDark ? "#64748B" : "#9CA3AF"} />
+                <TouchableOpacity
+                  onPress={() => setStep1Open(false)}
+                  style={s.mCloseBtn}
+                >
+                  <Ionicons name="close" size={20} color="#B91C1C" />
                 </TouchableOpacity>
               </View>
+
+              <Text style={s.mLabel}>Group Type <Text style={{ color:"#EF4444" }}>*</Text></Text>
+              <View style={s.typeRow}>
+                {GROUP_TABS.map(t => (
+                  <TouchableOpacity
+                    key={t}
+                    style={[
+                      s.typeChip,
+                      groupTypeSel === t && { backgroundColor: colors.primary, borderColor: colors.primary },
+                    ]}
+                    onPress={() => setGroupTypeSel(t)}
+                  >
+                    <Text style={[s.typeChipTxt, groupTypeSel === t && { color:"#fff", fontWeight:"700" }]}>
+                      {t}
+                    </Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
+
               <Text style={s.mLabel}>Group Name <Text style={{ color:"#EF4444" }}>*</Text></Text>
               <TextInput style={s.mInput} value={groupName} onChangeText={setGroupName}
                 placeholder="Enter group name" placeholderTextColor={isDark ? "#475569" : "#9CA3AF"} />
@@ -860,6 +935,19 @@ function styles(colors: any, isDark: boolean) {
     headerTitle: { fontSize:15, fontWeight:"700", color:TEXT },
     headerSub:   { fontSize:11, color:MUTED, marginTop:1 },
 
+    // Tabs
+    tabRow: {
+      flexDirection:"row", alignItems:"center",
+      paddingHorizontal:14,
+      backgroundColor:SURFACE, borderBottomWidth:1, borderBottomColor:BORDER,
+    },
+    tabBtn: {
+      paddingHorizontal:14, paddingVertical:12,
+      alignItems:"center",
+    },
+    tabTxt: { fontSize:13, fontWeight:"600", color:MUTED },
+    tabIndicator: { height:2, width:"100%", borderRadius:2, marginTop:8 },
+
     // Toolbar
     toolbarRow: {
       flexDirection:"row", alignItems:"center", gap:10,
@@ -976,17 +1064,31 @@ function styles(colors: any, isDark: boolean) {
     },
     mHead:      { flexDirection:"row", alignItems:"center", justifyContent:"space-between", marginBottom:16 },
     mTitle:     { fontSize:18, fontWeight:"800" },
+    mCloseBtn: {
+      width: 30,
+      height: 30,
+      borderRadius: 15,
+      backgroundColor: "#FCA5A5",
+      alignItems: "center",
+      justifyContent: "center",
+    },
     mLabel:     { fontSize:13, fontWeight:"600", color:TEXT, marginBottom:6 },
     mInput: {
       borderWidth:1, borderColor:BORDER, borderRadius:8,
       paddingHorizontal:12, paddingVertical: Platform.OS==="android" ? 9 : 12,
       fontSize:14, color:TEXT, backgroundColor:INPUT_BG, marginBottom:12,
     },
+    typeRow: { flexDirection:"row", gap:8, marginBottom:14 },
+    typeChip: {
+      flex:1, paddingVertical:9, borderRadius:8, alignItems:"center",
+      borderWidth:1, borderColor:BORDER, backgroundColor:INPUT_BG,
+    },
+    typeChipTxt: { fontSize:12, fontWeight:"600", color:TEXT },
     mBtnRow:    { flexDirection:"row", gap:10, marginTop:4 },
-    mCancelBtn: { flex:1, borderWidth:1, borderColor:"#EF4444", borderRadius:8, paddingVertical:12, alignItems:"center" },
+    mCancelBtn: { flex:1, borderWidth:1, borderColor:"#FFE1E0", borderRadius:8, paddingVertical:12, alignItems:"center", backgroundColor:"#FFE1E0" },
     mCancelTxt: { color:"#EF4444", fontWeight:"600", fontSize:14 },
-    mSaveBtn:   { flex:1.6, borderRadius:8, paddingVertical:12, alignItems:"center" },
-    mSaveTxt:   { color:"#fff", fontWeight:"700", fontSize:14 },
+    mSaveBtn:   { flex:1.6, borderRadius:8, borderWidth:0.5, borderColor:"#BFDDFF", paddingVertical:12, alignItems:"center", backgroundColor:"#BFDDFF" },
+    mSaveTxt:   { color:"#E2F0FF", fontWeight:"700", fontSize:14 },
 
     // ── Modal 2 ──────────────────────────────────────────────────────────────
     m2Card: {

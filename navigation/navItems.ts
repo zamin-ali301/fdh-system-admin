@@ -28,10 +28,12 @@ export const ADMIN_NAV_ITEMS: NavItem[] = [
   { label: "Reports",             icon: "bar-chart-outline",        route: "FinancialReports", hasChildren: true },
   { label: "My Approvals",        icon: "checkmark-circle-outline", route: "Approvals" },
   { label: "Organizations",       icon: "business-outline",         route: "Organizations" },
-  { label: "Hospital Group",      icon: "medical-outline",          route: "HospitalGroup" },
+  { label: "Group Directories",   icon: "medical-outline",          route: "GroupDirectories" },
   { label: "Access Rights",       icon: "key-outline",              route: "AccessRights" },
   { label: "Manage F-Pin",        icon: "lock-closed-outline",      route: "ManageFPin" },
   { label: "Send FDH-Coins",      icon: "wallet-outline",           route: "SendCoins" },
+  {label:"Roles & Rights",        icon:"shield-checkmark-outline",  route:"RolesAndRights" },
+  {label:"FDH Wallet",             icon:"wallet-outline",           route:"FdhWallet" },
 ];
 
 export const ADMIN_NAV_BOTTOM: NavItem[] = [
@@ -47,11 +49,11 @@ export const ADMIN_NAV_BOTTOM: NavItem[] = [
 export const CORPORATE_NAV_ITEMS: NavItem[] = [
   { label: "Home",              icon: "home-outline",             route: "Home" },
   { label: "Panel",             icon: "grid-outline",             route: "Panel" },
-  { label: "Sub-Admin",         icon: "people-outline",           route: "SubAdminDashboard", hasChildren: true },
+  { label: "Sub-Admin",         icon: "people-outline",           route: "SubAdminDashboard" },
   { label: "Add Sub-Admin",     icon: "person-add-outline",       route: "AddSubAdmin" },
   { label: "Insurance",         icon: "shield-checkmark-outline", route: "Insurance" },
   { label: "Cover Letter",      icon: "document-text-outline",    route: "CoverLetters" },
-  { label: "Reports",           icon: "bar-chart-outline",        route: "Reports", hasChildren: true },
+  { label: "Reports",           icon: "bar-chart-outline",        route: "Reports"},
   { label: "API Settings",      icon: "code-slash-outline",       route: "ApiSettings" },
 ];
 
