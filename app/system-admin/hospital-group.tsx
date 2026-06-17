@@ -1,7 +1,10 @@
 // app/system-admin/hospital-group.tsx
-import { Ionicons } from "@expo/vector-icons";
+import Ionicons from "react-native-vector-icons/Ionicons";
+
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { useRouter } from "expo-router";
+
+import { useNavigation } from "@react-navigation/native";
+import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
@@ -19,6 +22,7 @@ import {
 } from "react-native";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import { useLang } from "../../context/LangContext";
+import type { RootStackParamList } from "../../navigation/types";
 
 const API_BASE = "http://68.178.167.169/fdh";
 const API_VER  = "1";
@@ -71,9 +75,59 @@ const readErrorBody = async (res: Response): Promise<string> => {
 
 const PER_PAGE_OPTIONS = [10, 20, 50];
 
+// ── Add-search dropdown panel (OUTSIDE main component to prevent remount glitch) ──
+interface AddPanelProps {
+  query: string;
+  onChangeQuery: (q: string) => void;
+  results: any[];
+  onAdd: (item: any) => void;
+  loading: boolean;
+  placeholder: string;
+  colors: any;
+  isDark: boolean;
+  s: any;
+}
+
+const AddPanel = ({
+  query, onChangeQuery, results, onAdd, loading: panelLoading, placeholder,
+  colors, isDark, s,
+}: AddPanelProps) => (
+  <View style={s.addPanel}>
+    <View style={s.addSearchRow}>
+      <Ionicons name="search-outline" size={14} color={isDark ? "#64748B" : "#9CA3AF"} />
+      <TextInput
+        style={s.addSearchInput}
+        placeholder={placeholder}
+        placeholderTextColor={isDark ? "#475569" : "#9CA3AF"}
+        value={query}
+        onChangeText={onChangeQuery}
+        autoFocus
+      />
+      {query.length > 0 && (
+        <TouchableOpacity onPress={() => onChangeQuery("")}>
+          <Ionicons name="close-circle" size={14} color={isDark ? "#64748B" : "#9CA3AF"} />
+        </TouchableOpacity>
+      )}
+    </View>
+    {panelLoading && <ActivityIndicator size="small" color={colors.primary} style={{ marginVertical: 4 }} />}
+    {results.map((item, i) => (
+      <TouchableOpacity key={i} style={s.suggRow} onPress={() => onAdd(item)}>
+        <View style={[s.suggAvatar, { backgroundColor: avatarColor(item.fullName ?? item.name ?? "?") }]}>
+          <Text style={s.suggAvatarTxt}>{initials(item.fullName ?? item.name ?? "?")}</Text>
+        </View>
+        <Text style={s.suggName} numberOfLines={1}>{item.fullName ?? item.name ?? item.organizationName}</Text>
+        <View style={[s.suggAddBtn, { backgroundColor: colors.primary + "20" }]}>
+          <Ionicons name="add" size={14} color={colors.primary} />
+        </View>
+      </TouchableOpacity>
+    ))}
+  </View>
+);
+
 // ── Screen ────────────────────────────────────────────────────────────────────
 export default function HospitalGroupScreen() {
-  const router = useRouter();
+  type NavProp = NativeStackNavigationProp<RootStackParamList>;
+  const navigation = useNavigation<NavProp>();
   const { colors, theme } = useLang();
   const isDark = theme === "dark";
   const s = styles(colors, isDark);
@@ -87,6 +141,9 @@ export default function HospitalGroupScreen() {
   const [perPage,   setPerPage]   = useState(10);
   const [showPPicker, setShowPPicker] = useState(false);
   const listRef = useRef<FlatList>(null);
+
+  // debounce timer shared between both search functions
+  const searchTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // modal 1
   const [step1Open,    setStep1Open]    = useState(false);
@@ -260,15 +317,35 @@ export default function HospitalGroupScreen() {
   };
 
   // ── Admin ops ──────────────────────────────────────────────────────────────
-  const searchUsersToAdd = async (q: string) => {
+  // FIX: debounced search + normalised result mapping
+  const searchUsersToAdd = (q: string) => {
     setAddAdminQuery(q);
+    if (searchTimer.current) clearTimeout(searchTimer.current);
     if (q.trim().length < 2) { setAddAdminResults([]); return; }
-    try {
-      const res  = await fetch(`${API_BASE}/api/v${API_VER}/User/Search?query=${encodeURIComponent(q)}&pageSize=10`, { headers: await authHeaders() });
-      const json = await res.json();
-      setAddAdminResults(Array.isArray(json?.items) ? json.items : Array.isArray(json) ? json : []);
-    } catch { setAddAdminResults([]); }
+    searchTimer.current = setTimeout(async () => {
+      try {
+        const res = await fetch(
+          `${API_BASE}/api/v${API_VER}/User/Search?query=${encodeURIComponent(q)}&search=${encodeURIComponent(q)}&pageSize=10`,
+          { headers: await authHeaders() }
+        );
+        const json = await res.json();
+        const list: any[] =
+          Array.isArray(json?.items)       ? json.items      :
+          Array.isArray(json?.data?.items) ? json.data.items :
+          Array.isArray(json?.data)        ? json.data       :
+          Array.isArray(json)              ? json            : [];
+        // Normalise so AddPanel always has fullName + userId
+        const normalised = list.map((u: any) => ({
+          ...u,
+          fullName: u.fullName ?? u.name ?? u.userName ?? u.email ?? "—",
+          userId:   u.userId   ?? u.id,
+          fdhId:    u.fdhId    ?? u.userName,
+        }));
+        setAddAdminResults(normalised);
+      } catch { setAddAdminResults([]); }
+    }, 350);
   };
+
   const addAdmin = async (user: any) => {
     if (curAdmins.find(a => a.userId === (user.userId ?? user.id))) return;
     try {
@@ -281,6 +358,7 @@ export default function HospitalGroupScreen() {
     } catch (e: any) { Alert.alert("Error", e?.message); }
     finally { setAdminLoading(false); }
   };
+
   const removeAdmin = async (userId: number) => {
     try {
       setAdminLoading(true);
@@ -293,34 +371,59 @@ export default function HospitalGroupScreen() {
   };
 
   // ── Branch ops ─────────────────────────────────────────────────────────────
-  const searchOrgsToAdd = async (q: string) => {
+  // FIX: debounced search
+  const searchOrgsToAdd = (q: string) => {
     setAddBranchQuery(q);
+    if (searchTimer.current) clearTimeout(searchTimer.current);
     if (q.trim().length < 2) { setAddBranchResults([]); return; }
-    try {
-      const res  = await fetch(`${API_BASE}/api/v${API_VER}/Organization/listing?search=${encodeURIComponent(q)}&pageSize=10`, { headers: await authHeaders() });
-      const json = await res.json();
-      const list = Array.isArray(json?.items) ? json.items : Array.isArray(json?.data?.items) ? json.data.items : Array.isArray(json) ? json : [];
-      setAddBranchResults(list);
-    } catch { setAddBranchResults([]); }
+    searchTimer.current = setTimeout(async () => {
+      try {
+        const res = await fetch(
+          `${API_BASE}/api/v${API_VER}/Organization/listing?search=${encodeURIComponent(q)}&pageSize=10`,
+          { headers: await authHeaders() }
+        );
+        const json = await res.json();
+        const list: any[] =
+          Array.isArray(json?.items)       ? json.items      :
+          Array.isArray(json?.data?.items) ? json.data.items :
+          Array.isArray(json?.data)        ? json.data       :
+          Array.isArray(json)              ? json            : [];
+        // "orgId" from Organisation listing IS the FHIR org ID the AddHospital API needs
+        const normalised = list.map((o: any) => ({
+          ...o,
+          hospitalOrgFhirId: Number(o.orgId ?? o.hospitalOrgFhirId ?? o.orgFhirId ?? o.fhirId ?? o.id ?? 0),
+          name: o.organizationName ?? o.name ?? o.hospitalName ?? "—",
+        }));
+        setAddBranchResults(normalised);
+      } catch { setAddBranchResults([]); }
+    }, 350);
   };
+
   const addBranch = async (org: any) => {
-    const orgId = org.orgId ?? org.organizationId ?? org.id;
-    if (curBranches.find(b => b.organizationId === String(orgId))) return;
+    // org.hospitalOrgFhirId is already normalised from orgId in searchOrgsToAdd
+    const fhirId = Number(org.hospitalOrgFhirId);
+    if (!fhirId || fhirId <= 0) { Alert.alert("Error", "Could not determine hospital FHIR ID."); return; }
+    const storeKey = String(fhirId);
+    if (curBranches.find(b => b.organizationId === storeKey)) return;
     try {
       setBranchLoading(true);
       const res = await fetch(`${API_BASE}/api/v${API_VER}/HospitalGroup/${step2GroupId}/AddHospital`,
-        { method:"POST", headers: await authHeaders(), body: JSON.stringify({ organizationId: orgId }) });
+        { method:"POST", headers: await authHeaders(),
+          body: JSON.stringify({ hospitalOrgFhirId: fhirId }) });
       if (!res.ok) throw new Error(`Add branch failed: ${await readErrorBody(res)}`);
-      setCurBranches(prev => [...prev, { organizationId: String(orgId), name: org.name ?? org.organizationName ?? "" }]);
+      setCurBranches(prev => [...prev, { organizationId: storeKey, name: org.name ?? org.organizationName ?? "" }]);
       setAddBranchQuery(""); setAddBranchResults([]); setShowBranchPanel(false);
     } catch (e: any) { Alert.alert("Error", e?.message); }
     finally { setBranchLoading(false); }
   };
+
   const removeBranch = async (organizationId: string) => {
     try {
       setBranchLoading(true);
+      // organizationId stored as the fhirId string — send it as hospitalOrgFhirId
       const res = await fetch(`${API_BASE}/api/v${API_VER}/HospitalGroup/${step2GroupId}/RemoveHospital`,
-        { method:"POST", headers: await authHeaders(), body: JSON.stringify({ organizationId: Number(organizationId) }) });
+        { method:"POST", headers: await authHeaders(),
+          body: JSON.stringify({ hospitalOrgFhirId: Number(organizationId) }) });
       if (!res.ok) throw new Error(`Remove branch failed: ${await readErrorBody(res)}`);
       setCurBranches(prev => prev.filter(b => b.organizationId !== organizationId));
     } catch (e: any) { Alert.alert("Error", e?.message); }
@@ -429,45 +532,6 @@ export default function HospitalGroupScreen() {
     );
   };
 
-  // ── Add-search dropdown panel ──────────────────────────────────────────────
-  const AddPanel = ({
-    query, onChangeQuery, results, onAdd, loading: panelLoading, placeholder,
-  }: {
-    query: string; onChangeQuery: (q: string) => void; results: any[];
-    onAdd: (item: any) => void; loading: boolean; placeholder: string;
-  }) => (
-    <View style={s.addPanel}>
-      <View style={s.addSearchRow}>
-        <Ionicons name="search-outline" size={14} color={isDark ? "#64748B" : "#9CA3AF"} />
-        <TextInput
-          style={s.addSearchInput}
-          placeholder={placeholder}
-          placeholderTextColor={isDark ? "#475569" : "#9CA3AF"}
-          value={query}
-          onChangeText={onChangeQuery}
-          autoFocus
-        />
-        {query.length > 0 && (
-          <TouchableOpacity onPress={() => onChangeQuery("")}>
-            <Ionicons name="close-circle" size={14} color={isDark ? "#64748B" : "#9CA3AF"} />
-          </TouchableOpacity>
-        )}
-      </View>
-      {panelLoading && <ActivityIndicator size="small" color={colors.primary} style={{ marginVertical: 4 }} />}
-      {results.map((item, i) => (
-        <TouchableOpacity key={i} style={s.suggRow} onPress={() => onAdd(item)}>
-          <View style={[s.suggAvatar, { backgroundColor: avatarColor(item.fullName ?? item.name ?? "?") }]}>
-            <Text style={s.suggAvatarTxt}>{initials(item.fullName ?? item.name ?? "?")}</Text>
-          </View>
-          <Text style={s.suggName} numberOfLines={1}>{item.fullName ?? item.name ?? item.organizationName}</Text>
-          <View style={[s.suggAddBtn, { backgroundColor: colors.primary + "20" }]}>
-            <Ionicons name="add" size={14} color={colors.primary} />
-          </View>
-        </TouchableOpacity>
-      ))}
-    </View>
-  );
-
   // ─────────────────────────────────────────────────────────────────────────────
   return (
     <SafeAreaProvider>
@@ -475,7 +539,7 @@ export default function HospitalGroupScreen() {
 
         {/* Header */}
         <View style={s.header}>
-          <TouchableOpacity style={s.backBox} onPress={() => router.back()}>
+          <TouchableOpacity style={s.backBox} onPress={() => navigation.goBack()}>
             <Ionicons name="arrow-back" size={18} color={colors.primary} />
           </TouchableOpacity>
           <View style={{ flex: 1 }}>
@@ -650,10 +714,22 @@ export default function HospitalGroupScreen() {
                       <Text style={[s.m2AddTxt, { color: colors.primary }]}>+ Add New</Text>
                     </TouchableOpacity>
                   </View>
+
+                  {/* FIX: pass colors, isDark, s as props — no remount */}
                   {showAdminPanel && (
-                    <AddPanel query={addAdminQuery} onChangeQuery={searchUsersToAdd}
-                      results={addAdminResults} onAdd={addAdmin} loading={adminLoading} placeholder="Search users…" />
+                    <AddPanel
+                      query={addAdminQuery}
+                      onChangeQuery={searchUsersToAdd}
+                      results={addAdminResults}
+                      onAdd={addAdmin}
+                      loading={adminLoading}
+                      placeholder="Search users…"
+                      colors={colors}
+                      isDark={isDark}
+                      s={s}
+                    />
                   )}
+
                   <View style={s.m2SearchBox}>
                     <TextInput style={s.m2SearchInput} placeholder="Search added admins..."
                       placeholderTextColor={isDark ? "#475569" : "#BBBDC0"}
@@ -699,10 +775,22 @@ export default function HospitalGroupScreen() {
                       <Text style={[s.m2AddTxt, { color: colors.primary }]}>+ Add New</Text>
                     </TouchableOpacity>
                   </View>
+
+                  {/* FIX: pass colors, isDark, s as props — no remount */}
                   {showBranchPanel && (
-                    <AddPanel query={addBranchQuery} onChangeQuery={searchOrgsToAdd}
-                      results={addBranchResults} onAdd={addBranch} loading={branchLoading} placeholder="Search hospitals…" />
+                    <AddPanel
+                      query={addBranchQuery}
+                      onChangeQuery={searchOrgsToAdd}
+                      results={addBranchResults}
+                      onAdd={addBranch}
+                      loading={branchLoading}
+                      placeholder="Search hospitals…"
+                      colors={colors}
+                      isDark={isDark}
+                      s={s}
+                    />
                   )}
+
                   <View style={s.m2SearchBox}>
                     <TextInput style={s.m2SearchInput} placeholder="Search added branches..."
                       placeholderTextColor={isDark ? "#475569" : "#BBBDC0"}
@@ -823,14 +911,13 @@ function styles(colors: any, isDark: boolean) {
       justifyContent:"center",
     },
     metaSep: { width:1, backgroundColor:BORDER },
-    // ↓ CHANGE 1: labels very small uppercase, values tight single-line
     metaLabel: {
       fontSize:8, fontWeight:"700", color:MUTED,
       marginBottom:2, textTransform:"uppercase", letterSpacing:0.4,
     },
     metaVal: { fontSize:10, fontWeight:"600", color:TEXT },
 
-    // Section 3 — Admin & Branch popup buttons (CHANGE 2)
+    // Section 3 — Admin & Branch popup buttons
     sec3: {
       flexDirection:"row", alignItems:"center", justifyContent:"center",
       gap:10, paddingVertical:10, paddingHorizontal:14,

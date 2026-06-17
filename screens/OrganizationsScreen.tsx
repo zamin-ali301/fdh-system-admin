@@ -1,5 +1,11 @@
+<<<<<<< HEAD
 import { Ionicons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
+=======
+import Ionicons from "react-native-vector-icons/Ionicons";
+
+
+>>>>>>> 5399326 (add new fdh admin account creation screen)
 import React, { useState } from "react";
 import {
     Image,
@@ -13,6 +19,12 @@ import {
     View
 } from "react-native";
 import { useLang } from "../context/LangContext";
+<<<<<<< HEAD
+=======
+import { useNavigation } from "@react-navigation/native";
+import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
+import type { RootStackParamList } from "../navigation/types";
+>>>>>>> 5399326 (add new fdh admin account creation screen)
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 export interface Organization {
@@ -32,7 +44,12 @@ const FILTER_OPTIONS = ["Corporates", "Hospitals", "Clinics"] as const;
 const PER_PAGE = 10;
 
 export default function OrganizationsScreen() {
+<<<<<<< HEAD
   const router = useRouter();
+=======
+  type NavProp = NativeStackNavigationProp<RootStackParamList>;
+  const navigation = useNavigation<NavProp>();
+>>>>>>> 5399326 (add new fdh admin account creation screen)
   const { colors, theme } = useLang();
   const isDark = theme === "dark";
 
@@ -71,7 +88,11 @@ export default function OrganizationsScreen() {
     <SafeAreaView style={s.safeArea}>
       {/* ── Header ── */}
       <View style={s.header}>
+<<<<<<< HEAD
         <TouchableOpacity onPress={() => router.back()} style={s.backBtn}>
+=======
+        <TouchableOpacity onPress={() => navigation.goBack()} style={s.backBtn}>
+>>>>>>> 5399326 (add new fdh admin account creation screen)
           <Ionicons name="chevron-back" size={22} color={colors.primary} />
         </TouchableOpacity>
 
@@ -97,7 +118,11 @@ export default function OrganizationsScreen() {
       {/* ── Page Title ── */}
       <View style={s.titleBar}>
         <View style={s.titleLeft}>
+<<<<<<< HEAD
           <TouchableOpacity style={s.backIconBtn} onPress={() => router.back()}>
+=======
+          <TouchableOpacity style={s.backIconBtn} onPress={() => navigation.goBack()}>
+>>>>>>> 5399326 (add new fdh admin account creation screen)
             <Ionicons name="arrow-back" size={20} color={colors.primary} />
           </TouchableOpacity>
           <View>

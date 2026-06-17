@@ -1,3 +1,4 @@
+<<<<<<< HEAD
 import { Ionicons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
 import React from "react";
@@ -132,4 +133,18 @@ function styles(colors: any, isDark: boolean) {
     },
     cancelText: { fontSize: 14, fontWeight: "600", color: colors.textMuted },
   });
+=======
+// components/ProfileSwitcher.tsx
+import React from "react";
+import { View } from "react-native";
+
+interface ProfileSwitcherProps {
+  visible: boolean;
+  onClose: () => void;
+  currentRole: string;
+}
+
+export default function ProfileSwitcher({ visible, onClose, currentRole }: ProfileSwitcherProps) {
+  return <View />;
+>>>>>>> 5399326 (add new fdh admin account creation screen)
 }

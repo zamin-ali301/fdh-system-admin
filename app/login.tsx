@@ -1,7 +1,12 @@
 // app/login.tsx
+<<<<<<< HEAD
 import { Ionicons } from "@expo/vector-icons";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useRouter } from "expo-router";
+=======
+import Ionicons from "react-native-vector-icons/Ionicons";
+import AsyncStorage from "@react-native-async-storage/async-storage";
+>>>>>>> 5399326 (add new fdh admin account creation screen)
 import React, { useState } from "react";
 import {
   ActivityIndicator,
@@ -16,16 +21,31 @@ import {
   TouchableOpacity,
   View,
 } from "react-native";
+<<<<<<< HEAD
+=======
+import { useNavigation } from "@react-navigation/native";
+import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
+import type { RootStackParamList } from "../navigation/types";
+>>>>>>> 5399326 (add new fdh admin account creation screen)
 import { Colors, useLang } from "../context/LangContext";
 
 const API_BASE = "http://68.178.167.169/fdh";
 
+<<<<<<< HEAD
+=======
+type NavProp = NativeStackNavigationProp<RootStackParamList>;
+
+>>>>>>> 5399326 (add new fdh admin account creation screen)
 export default function LoginScreen() {
   const [email, setEmail]               = useState("");
   const [password, setPassword]         = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading]           = useState(false);
+<<<<<<< HEAD
   const router = useRouter();
+=======
+  const navigation = useNavigation<NavProp>();
+>>>>>>> 5399326 (add new fdh admin account creation screen)
   const { t, colors } = useLang();
 
   const handleSignIn = async () => {
@@ -40,7 +60,11 @@ export default function LoginScreen() {
       // ── Try System Admin first ─────────────────────────────────
       const saRes = await fetch(`${API_BASE}/api/v1/Auth/Login`, {
         method: "POST",
+<<<<<<< HEAD
         headers: { "Content-Type": "application/json", "Accept": "application/json" },
+=======
+        headers: { "Content-Type": "application/json", Accept: "application/json" },
+>>>>>>> 5399326 (add new fdh admin account creation screen)
         body: JSON.stringify({
           userName:     email.trim(),
           password:     password,
@@ -53,6 +77,7 @@ export default function LoginScreen() {
       });
 
       const saJson = await saRes.json();
+<<<<<<< HEAD
       console.log("🔐 System Admin login status:", saRes.status);
       console.log("🔍 FULL SA JSON:", JSON.stringify(saJson, null, 2));
 
@@ -122,13 +147,75 @@ export default function LoginScreen() {
 
         console.log("✅ Logged in as System Admin");
         router.replace("/system-admin/home");
+=======
+
+      // ✅ FIX: extract token FIRST via fallback chain, then check
+      const saAccessToken =
+        saJson?.data?.tokens?.accessToken ??
+        saJson?.data?.accessToken         ??
+        saJson?.data?.token               ??
+        saJson?.accessToken               ??
+        saJson?.token                     ??
+        null;
+
+      // Show full response in alert so we can debug without Metro
+      Alert.alert(
+        "SA Debug",
+        `Status: ${saRes.status}\nToken: ${saAccessToken ? "FOUND ✅" : "NOT FOUND ❌"}\nResponse: ${JSON.stringify(saJson).slice(0, 300)}`
+      );
+
+      if (saRes.ok && saAccessToken) {
+        const saRefreshToken =
+          saJson?.data?.tokens?.refreshToken ??
+          saJson?.data?.refreshToken         ??
+          saJson?.refreshToken               ?? "";
+
+        const user = saJson.data?.user ?? {};
+
+        await AsyncStorage.setItem("fdh_access_token",  saAccessToken);
+        await AsyncStorage.setItem("fdh_refresh_token", saRefreshToken);
+        await AsyncStorage.setItem("fdh_role",          "System Admin");
+        await AsyncStorage.setItem("fdh_user",          JSON.stringify(user));
+
+        const directAppId =
+          saJson.data?.applicationId       ??
+          saJson.data?.user?.applicationId ??
+          saJson.applicationId             ?? null;
+
+        if (directAppId != null) {
+          await AsyncStorage.setItem("fdh_application_id", String(directAppId));
+        } else {
+          const userId = user?.id ?? user?.userId ?? saJson.data?.userId ?? null;
+          if (userId) {
+            try {
+              const profileRes  = await fetch(
+                `${API_BASE}/api/v1/SystemAdmin/GetSystemAdminById/${userId}`,
+                { headers: { "Content-Type": "application/json", Authorization: `Bearer ${saAccessToken}` } }
+              );
+              const profileJson = await profileRes.json();
+              const appId =
+                profileJson?.data?.applicationId       ??
+                profileJson?.data?.user?.applicationId ??
+                profileJson?.applicationId             ?? null;
+              if (appId != null)
+                await AsyncStorage.setItem("fdh_application_id", String(appId));
+            } catch (e) { /* ignore */ }
+          }
+        }
+
+        navigation.reset({ index: 0, routes: [{ name: "SystemAdminHome" }] });
+>>>>>>> 5399326 (add new fdh admin account creation screen)
         return;
       }
 
       // ── Try Corporate Admin ────────────────────────────────────
       const caRes = await fetch(`${API_BASE}/api/v1/Auth/Login`, {
         method: "POST",
+<<<<<<< HEAD
         headers: { "Content-Type": "application/json", "Accept": "application/json" },
+=======
+        headers: { "Content-Type": "application/json", Accept: "application/json" },
+>>>>>>> 5399326 (add new fdh admin account creation screen)
         body: JSON.stringify({
           userName:     email.trim(),
           password:     password,
@@ -141,6 +228,7 @@ export default function LoginScreen() {
       });
 
       const caJson = await caRes.json();
+<<<<<<< HEAD
       console.log("🔐 Corporate Admin login status:", caRes.status);
       console.log("🔍 CA response:", JSON.stringify(caJson).slice(0, 200));
 
@@ -151,10 +239,33 @@ export default function LoginScreen() {
         await AsyncStorage.setItem("fdh_user",          JSON.stringify(caJson.data.user ?? {}));
         console.log("✅ Logged in as Corporate Admin");
         router.replace("/home");
+=======
+
+      // ✅ FIX: same defensive extraction for CA
+      const caAccessToken =
+        caJson?.data?.tokens?.accessToken ??
+        caJson?.data?.accessToken         ??
+        caJson?.data?.token               ??
+        caJson?.accessToken               ??
+        caJson?.token                     ?? null;
+
+      if (caRes.ok && caAccessToken) {
+        const caRefreshToken =
+          caJson?.data?.tokens?.refreshToken ??
+          caJson?.data?.refreshToken         ??
+          caJson?.refreshToken               ?? "";
+
+        await AsyncStorage.setItem("fdh_access_token",  caAccessToken);
+        await AsyncStorage.setItem("fdh_refresh_token", caRefreshToken);
+        await AsyncStorage.setItem("fdh_role",          "Corporate Admin");
+        await AsyncStorage.setItem("fdh_user",          JSON.stringify(caJson.data?.user ?? {}));
+        navigation.reset({ index: 0, routes: [{ name: "Home" }] });
+>>>>>>> 5399326 (add new fdh admin account creation screen)
         return;
       }
 
       // ── Both failed ────────────────────────────────────────────
+<<<<<<< HEAD
       console.warn("❌ Both SA and CA login failed");
       const errMsg =
         saJson?.message ??
@@ -165,6 +276,17 @@ export default function LoginScreen() {
     } catch (error: any) {
       console.error("Login error:", error?.message ?? error);
       Alert.alert("Login Failed", error?.message ?? "Network error. Check your connection.");
+=======
+      const errMsg = saJson?.message ?? caJson?.message ?? "Invalid credentials. Please try again.";
+      Alert.alert("Login Failed", errMsg);
+
+    } catch (error: any) {
+      // ✅ FIX: show exact error on screen so we can debug without Metro
+      Alert.alert(
+        "Network Error",
+        `Message: ${error?.message ?? "unknown"}\nCode: ${error?.code ?? "none"}\nType: ${error?.type ?? "none"}`
+      );
+>>>>>>> 5399326 (add new fdh admin account creation screen)
     } finally {
       setLoading(false);
     }
@@ -235,7 +357,11 @@ export default function LoginScreen() {
         {/* Forgot Password */}
         <TouchableOpacity
           style={styles.forgotContainer}
+<<<<<<< HEAD
           onPress={() => router.push("/forgot-password")}
+=======
+          onPress={() => navigation.navigate("ForgotPassword")}
+>>>>>>> 5399326 (add new fdh admin account creation screen)
         >
           <Text style={styles.forgotText}>{t.forgotPassword}</Text>
         </TouchableOpacity>
@@ -258,7 +384,11 @@ export default function LoginScreen() {
         {/* Create Account */}
         <View style={styles.createAccountRow}>
           <Text style={styles.noAccountText}>{t.noAccount}</Text>
+<<<<<<< HEAD
           <TouchableOpacity onPress={() => router.push("/signup")}>
+=======
+          <TouchableOpacity onPress={() => navigation.navigate("Signup")}>
+>>>>>>> 5399326 (add new fdh admin account creation screen)
             <Text style={styles.createAccountText}>{t.createAccount}</Text>
           </TouchableOpacity>
         </View>

@@ -1,7 +1,14 @@
 // app/system-admin/otp-bypass.tsx
+<<<<<<< HEAD
 import { Ionicons } from "@expo/vector-icons";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useRouter } from "expo-router";
+=======
+import Ionicons from "react-native-vector-icons/Ionicons";
+
+import AsyncStorage from "@react-native-async-storage/async-storage";
+
+>>>>>>> 5399326 (add new fdh admin account creation screen)
 import React, { useState } from "react";
 import {
   ActivityIndicator,
@@ -17,6 +24,12 @@ import {
 } from "react-native";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import { useLang } from "../../context/LangContext";
+<<<<<<< HEAD
+=======
+import { useNavigation } from "@react-navigation/native";
+import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
+import type { RootStackParamList } from "../../navigation/types";
+>>>>>>> 5399326 (add new fdh admin account creation screen)
 
 const API_BASE = "http://68.178.167.169/fdh";
 
@@ -58,7 +71,12 @@ const extractList = (json: any): any[] =>
   json?.data ? [json.data]         : [];
 
 export default function OtpBypassScreen() {
+<<<<<<< HEAD
   const router = useRouter();
+=======
+  type NavProp = NativeStackNavigationProp<RootStackParamList>;
+  const navigation = useNavigation<NavProp>();
+>>>>>>> 5399326 (add new fdh admin account creation screen)
   const { colors, theme } = useLang();
   const isDark  = theme === "dark";
   const PRIMARY = colors.primary ?? "#2563EB";
@@ -158,7 +176,11 @@ export default function OtpBypassScreen() {
 
         {/* ── Header (hospital-group style) ── */}
         <View style={s.header}>
+<<<<<<< HEAD
           <TouchableOpacity onPress={() => router.back()} style={s.backBtn}>
+=======
+          <TouchableOpacity onPress={() => navigation.goBack()} style={s.backBtn}>
+>>>>>>> 5399326 (add new fdh admin account creation screen)
             <Ionicons name="arrow-back" size={18} color={PRIMARY} />
           </TouchableOpacity>
           <View style={{ flex: 1 }}>

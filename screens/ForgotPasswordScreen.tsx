@@ -1,5 +1,11 @@
+<<<<<<< HEAD
 import { Ionicons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
+=======
+import Ionicons from "react-native-vector-icons/Ionicons";
+
+
+>>>>>>> 5399326 (add new fdh admin account creation screen)
 import React, { useState } from "react";
 import {
   ActivityIndicator,
@@ -13,12 +19,23 @@ import {
   View,
 } from "react-native";
 import { forgotPassword } from "../controllers/authController";
+<<<<<<< HEAD
+=======
+import { useNavigation } from "@react-navigation/native";
+import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
+import type { RootStackParamList } from "../navigation/types";
+>>>>>>> 5399326 (add new fdh admin account creation screen)
 
 export default function ForgotPasswordScreen() {
   const [email, setEmail]   = useState("");
   const [loading, setLoading] = useState(false);
   const [sent, setSent]     = useState(false);
+<<<<<<< HEAD
   const router = useRouter();
+=======
+  type NavProp = NativeStackNavigationProp<RootStackParamList>;
+  const navigation = useNavigation<NavProp>();
+>>>>>>> 5399326 (add new fdh admin account creation screen)
 
   const handleReset = async () => {
     if (!email.trim()) {
@@ -46,7 +63,11 @@ export default function ForgotPasswordScreen() {
       behavior={Platform.OS === "ios" ? "padding" : undefined}
     >
       {/* Back Button */}
+<<<<<<< HEAD
       <TouchableOpacity style={styles.backBtn} onPress={() => router.back()}>
+=======
+      <TouchableOpacity style={styles.backBtn} onPress={() => navigation.goBack()}>
+>>>>>>> 5399326 (add new fdh admin account creation screen)
         <Ionicons name="arrow-back" size={24} color="#1A56A4" />
       </TouchableOpacity>
 
@@ -72,7 +93,11 @@ export default function ForgotPasswordScreen() {
             </Text>
             <TouchableOpacity
               style={styles.backToLoginBtn}
+<<<<<<< HEAD
               onPress={() => router.replace("/login")}
+=======
+              onPress={() => navigation.reset({ index: 0, routes: [{ name: "Login" }] })}
+>>>>>>> 5399326 (add new fdh admin account creation screen)
             >
               <Text style={styles.backToLoginText}>Back to Sign In</Text>
             </TouchableOpacity>
@@ -109,7 +134,11 @@ export default function ForgotPasswordScreen() {
             {/* Back to login */}
             <TouchableOpacity
               style={styles.loginLink}
+<<<<<<< HEAD
               onPress={() => router.push("/login")}
+=======
+              onPress={() => navigation.navigate("/login")}
+>>>>>>> 5399326 (add new fdh admin account creation screen)
             >
               <Text style={styles.loginLinkText}>Back to Sign In</Text>
             </TouchableOpacity>

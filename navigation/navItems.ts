@@ -1,0 +1,39 @@
+// navigation/navItems.ts
+// Single source of truth for all system-admin nav items.
+// Import this in every screen instead of maintaining local NAV_ITEMS arrays.
+
+import type { RootStackParamList } from "./types";
+
+export type NavItem = {
+  label: string;
+  icon: string;
+  route: keyof RootStackParamList;
+  hasChildren?: boolean;
+  danger?: boolean;
+};
+
+export const ADMIN_NAV_ITEMS: NavItem[] = [
+  { label: "Home",                icon: "home-outline",             route: "SystemAdminHome" },
+  { label: "Create Account",      icon: "person-add-outline",       route: "CreateAccount" },
+  { label: "Discounts",           icon: "pricetag-outline",         route: "Discounts" },
+  { label: "Block Users",         icon: "ban-outline",              route: "BlockUsers" },
+  { label: "Delete Patient",      icon: "person-remove-outline",    route: "DeletePatient" },
+  { label: "Permanently Delete",  icon: "trash-outline",            route: "PermDelete" },
+  { label: "Activity Log",        icon: "list-outline",             route: "ActivityLog" },
+  { label: "OTP Bypass",          icon: "shield-half-outline",      route: "OtpBypass" },
+  { label: "Withdrawal Requests", icon: "cash-outline",             route: "Withdrawals" },
+  { label: "Medical Cases",       icon: "medkit-outline",           route: "MedicalCases" },
+  { label: "Reports",             icon: "bar-chart-outline",        route: "FinancialReports", hasChildren: true },
+  { label: "My Approvals",        icon: "checkmark-circle-outline", route: "Approvals" },
+  { label: "Organizations",       icon: "business-outline",         route: "Organizations" },
+  { label: "Hospital Group",      icon: "medical-outline",          route: "HospitalGroup" },
+  { label: "Access Rights",       icon: "key-outline",              route: "AccessRights" },
+  { label: "Manage F-Pin",        icon: "lock-closed-outline",      route: "ManageFPin" },
+  { label: "Send FDH-Coins",      icon: "wallet-outline",           route: "SendCoins" },
+];
+
+export const ADMIN_NAV_BOTTOM: NavItem[] = [
+  { label: "Settings", icon: "settings-outline",   route: "SystemAdminSettings" },
+  { label: "Profile",  icon: "person-outline",     route: "SystemAdminProfile" },
+  { label: "Logout",   icon: "log-out-outline",    route: "Login", danger: true },
+];

@@ -1,6 +1,16 @@
+<<<<<<< HEAD
 import { Ionicons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
 import React from "react";
+=======
+import Ionicons from "react-native-vector-icons/Ionicons";
+
+
+import React from "react";
+import { useNavigation } from "@react-navigation/native";
+import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
+import type { RootStackParamList } from "../navigation/types";
+>>>>>>> 5399326 (add new fdh admin account creation screen)
 import {
   Platform,
   SafeAreaView,
@@ -28,7 +38,12 @@ const DISPLAY_LANGUAGES: { code: Language; label: string; native: string; flag: 
 ];
 
 export default function SettingsScreen() {
+<<<<<<< HEAD
   const router = useRouter();
+=======
+  type NavProp = NativeStackNavigationProp<RootStackParamList>;
+  const navigation = useNavigation<NavProp>();
+>>>>>>> 5399326 (add new fdh admin account creation screen)
   const { t, colors, theme, toggleTheme, language, setLanguage } = useLang();
 
   const isDark = theme === "dark";
@@ -38,7 +53,11 @@ export default function SettingsScreen() {
     <SafeAreaView style={styles.safeArea}>
       {/* Header */}
       <View style={styles.header}>
+<<<<<<< HEAD
         <TouchableOpacity onPress={() => router.back()} style={styles.backBtn}>
+=======
+        <TouchableOpacity onPress={() => navigation.goBack()} style={styles.backBtn}>
+>>>>>>> 5399326 (add new fdh admin account creation screen)
           <Ionicons name="arrow-back" size={22} color={colors.primary} />
         </TouchableOpacity>
         <Text style={styles.headerTitle}>{t.settings}</Text>

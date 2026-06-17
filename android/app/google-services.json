@@ -1,0 +1,48 @@
+{
+  "project_info": {
+    "project_number": "59495884314",
+    "project_id": "corporateadmin-731f9",
+    "storage_bucket": "corporateadmin-731f9.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:59495884314:android:a2d540c25407a8c61353a3",
+        "android_client_info": {
+          "package_name": "com.corporateadmin"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCLD3nLnYFkt4HrPfBmOm2N9lIY3dgrDFY"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    },
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:59495884314:android:e627d693534fc1601353a3",
+        "android_client_info": {
+          "package_name": "com.fdhadminapp"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCLD3nLnYFkt4HrPfBmOm2N9lIY3dgrDFY"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

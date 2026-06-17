@@ -1,5 +1,11 @@
+<<<<<<< HEAD
 import { Ionicons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
+=======
+import Ionicons from "react-native-vector-icons/Ionicons";
+
+
+>>>>>>> 5399326 (add new fdh admin account creation screen)
 import React, { useState } from "react";
 import {
     Image, Modal, Platform, SafeAreaView,
@@ -7,6 +13,12 @@ import {
 } from "react-native";
 import ProfileSwitcher from "../components/ProfileSwitcher";
 import { useLang } from "../context/LangContext";
+<<<<<<< HEAD
+=======
+import { useNavigation } from "@react-navigation/native";
+import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
+import type { RootStackParamList } from "../navigation/types";
+>>>>>>> 5399326 (add new fdh admin account creation screen)
 
 const SIDEBAR_WIDTH = 240;
 
@@ -37,7 +49,12 @@ const SIDEBAR_BOTTOM = [
 ];
 
 export default function SystemAdminHomeScreen() {
+<<<<<<< HEAD
   const router = useRouter();
+=======
+  type NavProp = NativeStackNavigationProp<RootStackParamList>;
+  const navigation = useNavigation<NavProp>();
+>>>>>>> 5399326 (add new fdh admin account creation screen)
   const { colors, theme } = useLang();
   const isDark = theme === "dark";
   const [sidebarOpen, setSidebarOpen]         = useState(false);
@@ -48,7 +65,11 @@ export default function SystemAdminHomeScreen() {
   const handleNav = (route: string) => {
     setActiveRoute(route);
     setSidebarOpen(false);
+<<<<<<< HEAD
     router.push(route as any);
+=======
+    navigation.navigate(route as any);
+>>>>>>> 5399326 (add new fdh admin account creation screen)
   };
 
   const renderSidebarItem = (item: any, index: number) => {
