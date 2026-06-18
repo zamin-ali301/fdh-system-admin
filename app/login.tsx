@@ -24,11 +24,55 @@ const API_BASE = "http://68.178.167.169/fdh";
 
 type NavProp = NativeStackNavigationProp<RootStackParamList>;
 
+// ─── Token extractor ──────────────────────────────────────────────────────────
+function extractToken(json: any): string | null {
+  return (
+    json?.data?.tokens?.accessToken ??
+    json?.data?.accessToken         ??
+    json?.data?.token               ??
+    json?.accessToken               ??
+    json?.token                     ??
+    null
+  );
+}
+
+function extractRefreshToken(json: any): string {
+  return (
+    json?.data?.tokens?.refreshToken ??
+    json?.data?.refreshToken         ??
+    json?.refreshToken               ??
+    ""
+  );
+}
+
+// ─── Fetch applicationId for System Admin ────────────────────────────────────
+async function fetchSAApplicationId(
+  userId: string | number,
+  token: string
+): Promise<string | null> {
+  try {
+    const res = await fetch(
+      `${API_BASE}/api/v1/SystemAdmin/GetSystemAdminById/${userId}`,
+      { headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" } }
+    );
+    const json = await res.json();
+    const appId =
+      json?.data?.applicationId       ??
+      json?.data?.user?.applicationId ??
+      json?.applicationId             ?? null;
+    return appId != null ? String(appId) : null;
+  } catch {
+    return null;
+  }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
 export default function LoginScreen() {
   const [email, setEmail]               = useState("");
   const [password, setPassword]         = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading]           = useState(false);
+
   const navigation = useNavigation<NavProp>();
   const { t, colors } = useLang();
 
@@ -38,51 +82,54 @@ export default function LoginScreen() {
       return;
     }
 
-    try {
-      setLoading(true);
+    setLoading(true);
 
-      // ── Try System Admin first ─────────────────────────────────
-      const saRes = await fetch(`${API_BASE}/api/v1/Auth/Login`, {
+    try {
+      // ── 1. Wipe previous session ────────────────────────────────────────────
+      await AsyncStorage.removeItem("fdh_access_token");
+      await AsyncStorage.removeItem("fdh_refresh_token");
+      await AsyncStorage.removeItem("fdh_role");
+      await AsyncStorage.removeItem("fdh_user");
+      await AsyncStorage.removeItem("fdh_application_id");
+
+      // ── 2. Try System Admin ─────────────────────────────────────────────────
+      const saRes  = await fetch(`${API_BASE}/api/v1/Auth/Login`, {
         method: "POST",
         headers: { "Content-Type": "application/json", Accept: "application/json" },
         body: JSON.stringify({
           userName:     email.trim(),
-          password:     password,
+          password,
           role:         "System Admin",
           deviceType:   "Android",
           fcmToken:     "expo-placeholder",
           imei:         "",
-          buildVersion: "",
+          buildVersion: "1.0.0",
         }),
       });
-
       const saJson = await saRes.json();
-
-      // ✅ FIX: extract token FIRST via fallback chain, then check
-      const saAccessToken =
+      const saToken =
         saJson?.data?.tokens?.accessToken ??
         saJson?.data?.accessToken         ??
         saJson?.data?.token               ??
         saJson?.accessToken               ??
-        saJson?.token                     ??
-        null;
+        saJson?.token                     ?? null;
 
-      // Show full response in alert so we can debug without Metro
+      // 🔍 TEMP DEBUG — remove after diagnosis
       Alert.alert(
         "SA Debug",
-        `Status: ${saRes.status}\nToken: ${saAccessToken ? "FOUND ✅" : "NOT FOUND ❌"}\nResponse: ${JSON.stringify(saJson).slice(0, 300)}`
+        `Status: ${saRes.status}\nToken: ${saToken ? "✅ found" : "❌ null"}\nTop keys: ${Object.keys(saJson).join(", ")}\nData keys: ${Object.keys(saJson?.data ?? {}).join(", ")}\nMsg: ${saJson?.message ?? saJson?.data?.message ?? "none"}\nRaw: ${JSON.stringify(saJson).slice(0, 200)}`
       );
 
-      if (saRes.ok && saAccessToken) {
-        const saRefreshToken =
+      if (saRes.ok && saToken) {
+        const saRefresh =
           saJson?.data?.tokens?.refreshToken ??
           saJson?.data?.refreshToken         ??
           saJson?.refreshToken               ?? "";
 
         const user = saJson.data?.user ?? {};
 
-        await AsyncStorage.setItem("fdh_access_token",  saAccessToken);
-        await AsyncStorage.setItem("fdh_refresh_token", saRefreshToken);
+        await AsyncStorage.setItem("fdh_access_token",  saToken);
+        await AsyncStorage.setItem("fdh_refresh_token", saRefresh);
         await AsyncStorage.setItem("fdh_role",          "System Admin");
         await AsyncStorage.setItem("fdh_user",          JSON.stringify(user));
 
@@ -96,19 +143,8 @@ export default function LoginScreen() {
         } else {
           const userId = user?.id ?? user?.userId ?? saJson.data?.userId ?? null;
           if (userId) {
-            try {
-              const profileRes  = await fetch(
-                `${API_BASE}/api/v1/SystemAdmin/GetSystemAdminById/${userId}`,
-                { headers: { "Content-Type": "application/json", Authorization: `Bearer ${saAccessToken}` } }
-              );
-              const profileJson = await profileRes.json();
-              const appId =
-                profileJson?.data?.applicationId       ??
-                profileJson?.data?.user?.applicationId ??
-                profileJson?.applicationId             ?? null;
-              if (appId != null)
-                await AsyncStorage.setItem("fdh_application_id", String(appId));
-            } catch (e) { /* ignore */ }
+            const appId = await fetchSAApplicationId(userId, saToken);
+            if (appId) await AsyncStorage.setItem("fdh_application_id", appId);
           }
         }
 
@@ -116,13 +152,13 @@ export default function LoginScreen() {
         return;
       }
 
-      // ── Try Corporate Admin ────────────────────────────────────
-      const caRes = await fetch(`${API_BASE}/api/v1/Auth/Login`, {
+      // ── 3. Try Corporate Admin ──────────────────────────────────────────────
+      const caRes  = await fetch(`${API_BASE}/api/v1/Auth/Login`, {
         method: "POST",
         headers: { "Content-Type": "application/json", Accept: "application/json" },
         body: JSON.stringify({
           userName:     email.trim(),
-          password:     password,
+          password,
           role:         "Corporate Admin",
           deviceType:   "Android",
           fcmToken:     "expo-placeholder",
@@ -130,40 +166,42 @@ export default function LoginScreen() {
           buildVersion: "1.0.0",
         }),
       });
-
       const caJson = await caRes.json();
-
-      // ✅ FIX: same defensive extraction for CA
-      const caAccessToken =
+      const caToken =
         caJson?.data?.tokens?.accessToken ??
         caJson?.data?.accessToken         ??
         caJson?.data?.token               ??
         caJson?.accessToken               ??
         caJson?.token                     ?? null;
 
-      if (caRes.ok && caAccessToken) {
-        const caRefreshToken =
+      if (caRes.ok && caToken) {
+        const caRefresh =
           caJson?.data?.tokens?.refreshToken ??
           caJson?.data?.refreshToken         ??
           caJson?.refreshToken               ?? "";
 
-        await AsyncStorage.setItem("fdh_access_token",  caAccessToken);
-        await AsyncStorage.setItem("fdh_refresh_token", caRefreshToken);
+        await AsyncStorage.setItem("fdh_access_token",  caToken);
+        await AsyncStorage.setItem("fdh_refresh_token", caRefresh);
         await AsyncStorage.setItem("fdh_role",          "Corporate Admin");
         await AsyncStorage.setItem("fdh_user",          JSON.stringify(caJson.data?.user ?? {}));
+
         navigation.reset({ index: 0, routes: [{ name: "Home" }] });
         return;
       }
 
-      // ── Both failed ────────────────────────────────────────────
-      const errMsg = saJson?.message ?? caJson?.message ?? "Invalid credentials. Please try again.";
+      // ── 4. Both failed ──────────────────────────────────────────────────────
+      const errMsg =
+        saJson?.message  ??
+        saJson?.data?.message ??
+        caJson?.message  ??
+        caJson?.data?.message ??
+        "Invalid credentials. Please try again.";
       Alert.alert("Login Failed", errMsg);
 
     } catch (error: any) {
-      // ✅ FIX: show exact error on screen so we can debug without Metro
       Alert.alert(
         "Network Error",
-        `Message: ${error?.message ?? "unknown"}\nCode: ${error?.code ?? "none"}\nType: ${error?.type ?? "none"}`
+        `Message: ${error?.message ?? "unknown"}\nCode: ${error?.code ?? "none"}`
       );
     } finally {
       setLoading(false);
@@ -197,7 +235,7 @@ export default function LoginScreen() {
           <Text style={styles.signInLabel}>{t.signIn}</Text>
         </View>
 
-        {/* Email / Username */}
+        {/* Email */}
         <View style={styles.inputContainer}>
           <TextInput
             style={styles.input}
@@ -240,7 +278,7 @@ export default function LoginScreen() {
           <Text style={styles.forgotText}>{t.forgotPassword}</Text>
         </TouchableOpacity>
 
-        {/* Sign In Button */}
+        {/* Sign In */}
         <View style={styles.buttonRow}>
           <TouchableOpacity
             style={[styles.signInBtn, loading && { opacity: 0.7 }]}

@@ -2,6 +2,8 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import Ionicons from "react-native-vector-icons/Ionicons";
 
+import { useNavigation } from "@react-navigation/native";
+import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import React, { useMemo, useState } from "react";
 import {
   ActivityIndicator,
@@ -217,10 +219,9 @@ export default function CreateAccountScreen() {
       const { firstName, lastName } = splitName(fullName);
       const userName    = fdhIdValue.trim();
       const mobileAlias = phone.trim();
-      const gender      = "Male";
 
       const payload: Record<string, any> = {
-        firstName, lastName, userName, gender,
+        firstName, lastName, userName,
         role:          selectedRole,
         phoneNumber:   phone.trim(),
         email:         email.trim().toLowerCase(),

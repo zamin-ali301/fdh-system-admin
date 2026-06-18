@@ -26,7 +26,7 @@ const SIDEBAR_WIDTH = 240;
 // Quick-access cards shown on the home screen body
 const QUICK_MENU: NavItem[] = [
   CORPORATE_NAV_ITEMS.find(i => i.route === "Panel")!,
-  CORPORATE_NAV_ITEMS.find(i => i.route === "SubAdminDashboard")!,
+  CORPORATE_NAV_ITEMS.find(i => i.route === "Insurance")!,
   CORPORATE_NAV_ITEMS.find(i => i.route === "AddSubAdmin")!,
   CORPORATE_NAV_ITEMS.find(i => i.route === "CoverLetters")!,
 ];

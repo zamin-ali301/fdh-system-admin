@@ -1,6 +1,9 @@
 import Ionicons from "react-native-vector-icons/Ionicons";
 
-import React, { useCallback, useEffect, useState } from "react";
+import AsyncStorage from "@react-native-async-storage/async-storage";
+import { useNavigation } from "@react-navigation/native";
+import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -278,9 +281,14 @@ export default function PanelScreen() {
   useEffect(() => { fetchCases(); }, [fetchCases]);
 
   // ── Unassign ──────────────────────────────────────────────────────────────
-  const handleUnassign = async () => {
-    if (!selectedCase) return;
-    Alert.alert("Unassign Case", `Unassign case ${selectedCase.caseId}?`, [
+  // Accepts the target case directly instead of relying on `selectedCase` state,
+  // because state reads inside a setTimeout-deferred closure were stale (the
+  // card's tap handler would fire this with the PREVIOUS selectedCase, not the
+  // one just tapped — silently unassigning the wrong case or doing nothing).
+  const handleUnassign = async (caseToUnassign?: CaseEntry) => {
+    const target = caseToUnassign ?? selectedCase;
+    if (!target) return;
+    Alert.alert("Unassign Case", `Unassign case ${target.caseId}?`, [
       { text: "Cancel", style: "cancel" },
       {
         text: "Unassign", style: "destructive",
@@ -289,7 +297,7 @@ export default function PanelScreen() {
           try {
             const token = await AsyncStorage.getItem("fdh_access_token");
             const res = await fetch(
-              `${BASE_URL}/api/${API_VER}/Corporate/cases/${selectedCase.caseId}/assign`,
+              `${BASE_URL}/api/${API_VER}/Corporate/cases/${target.caseId}/assign`,
               { method: "DELETE", headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" } }
             );
             if (res.ok) {
@@ -393,13 +401,10 @@ export default function PanelScreen() {
             >
               <Ionicons name="pencil" size={15} color="#fff" />
             </TouchableOpacity>
-            {/* Delete / Unassign */}
+            {/* Delete / Unassign — pass `item` directly, no stale state round-trip */}
             <TouchableOpacity
               style={[s.actionBtn, { backgroundColor: "#EF4444" }]}
-              onPress={() => {
-                setSelectedCase(item);
-                setTimeout(() => handleUnassign(), 100);
-              }}
+              onPress={() => handleUnassign(item)}
             >
               <Ionicons name="trash" size={15} color="#fff" />
             </TouchableOpacity>
@@ -698,9 +703,10 @@ export default function PanelScreen() {
                   <DetailRow label="Date"         value={selectedCase.date} />
                   <DetailRow label="Created Date" value={selectedCase.createdDate} />
 
+                  {/* Calling with no args falls back to `selectedCase` via the ?? in handleUnassign */}
                   <TouchableOpacity
                     style={[s.unassignBtn, unassigning && { opacity: 0.6 }]}
-                    onPress={handleUnassign}
+                    onPress={() => handleUnassign()}
                     disabled={unassigning}
                   >
                     {unassigning
