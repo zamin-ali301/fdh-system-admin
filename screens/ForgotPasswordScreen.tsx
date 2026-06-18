@@ -1,10 +1,6 @@
-<<<<<<< HEAD
-import { Ionicons } from "@expo/vector-icons";
-import { useRouter } from "expo-router";
-=======
-import Ionicons from "react-native-vector-icons/Ionicons";
 
->>>>>>> 5399326 (add new fdh admin account creation screen)
+import { useNavigation } from "@react-navigation/native";
+import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import React, { useState } from "react";
 import {
   ActivityIndicator,
@@ -17,9 +13,8 @@ import {
   TouchableOpacity,
   View,
 } from "react-native";
+import Ionicons from "react-native-vector-icons/Ionicons";
 import { forgotPassword } from "../controllers/authController";
-import { useNavigation } from "@react-navigation/native";
-import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import type { RootStackParamList } from "../navigation/types";
 
 export default function ForgotPasswordScreen() {
@@ -28,7 +23,7 @@ export default function ForgotPasswordScreen() {
   const [sent, setSent]     = useState(false);
   type NavProp = NativeStackNavigationProp<RootStackParamList>;
   const navigation = useNavigation<NavProp>();
->>>>>>> 5399326 (add new fdh admin account creation screen)
+
 
   const handleReset = async () => {
     if (!email.trim()) {
@@ -37,15 +32,7 @@ export default function ForgotPasswordScreen() {
     }
     try {
       setLoading(true);
-      const res = await fetch(`${BASE_URL}/api/v1/auth/forgot-password`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email: email.trim() }),
-      });
-      if (!res.ok) {
-        const data = await res.json().catch(() => ({}));
-        throw new Error(data?.message ?? "Failed to send reset email.");
-      }
+      await forgotPassword(email.trim());
       setSent(true);
     } catch (error: any) {
       Alert.alert("Error", error?.message ?? "Failed to send reset email. Please try again.");
@@ -60,11 +47,7 @@ export default function ForgotPasswordScreen() {
       behavior={Platform.OS === "ios" ? "padding" : undefined}
     >
       {/* Back Button */}
-<<<<<<< HEAD
-      <TouchableOpacity style={styles.backBtn} onPress={() => router.back()}>
-=======
       <TouchableOpacity style={styles.backBtn} onPress={() => navigation.goBack()}>
->>>>>>> 5399326 (add new fdh admin account creation screen)
         <Ionicons name="arrow-back" size={24} color="#1A56A4" />
       </TouchableOpacity>
 
@@ -89,11 +72,7 @@ export default function ForgotPasswordScreen() {
             </Text>
             <TouchableOpacity
               style={styles.backToLoginBtn}
-<<<<<<< HEAD
-              onPress={() => router.replace("/login")}
-=======
               onPress={() => navigation.reset({ index: 0, routes: [{ name: "Login" }] })}
->>>>>>> 5399326 (add new fdh admin account creation screen)
             >
               <Text style={styles.backToLoginText}>Back to Sign In</Text>
             </TouchableOpacity>
@@ -127,7 +106,7 @@ export default function ForgotPasswordScreen() {
             {/* Fix: "/login" → "Login" */}
             <TouchableOpacity
               style={styles.loginLink}
-              onPress={() => navigation.navigate("/login")}
+              onPress={() => navigation.navigate("Login")}
             >
               <Text style={styles.loginLinkText}>Back to Sign In</Text>
             </TouchableOpacity>

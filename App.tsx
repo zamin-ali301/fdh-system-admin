@@ -42,7 +42,7 @@ import WithdrawalsScreen from "./app/system-admin/withdrawals";
 // ── Corporate Admin (unique screens only) ────────────────────────────────────
 import AddSubAdminScreen from "./app/corporate-admin/add-sub-admin";
 import ApiSettingsScreen from "./app/corporate-admin/api-settings";
-import CoverletterScreen from "./app/corporate-admin/cover-letter";
+import CoverlettersScreen from "./app/corporate-admin/cover-letters";
 import SubAdminDashboardScreen from "./app/corporate-admin/sub-admin-dashboard";
 
 // ── Shared ────────────────────────────────────────────────────────────────────
@@ -99,12 +99,12 @@ export default function App() {
             <Stack.Screen name="SystemAdminSettings" component={SystemAdminSettingsScreen} />
 
             {/* ── Corporate Admin (unique screens only) ── */}
-            <Stack.Screen name="Coverletter"        component={CoverletterScreen} />
+            <Stack.Screen name="CoverLetters"        component={CoverlettersScreen} />
             <Stack.Screen name="SubAdminDashboard"  component={SubAdminDashboardScreen} />
             <Stack.Screen name="AddSubAdmin"        component={AddSubAdminScreen} />
-            <Stack.Screen name="CorporateInsurance" component={CorporateInsuranceScreen} />
-            <Stack.Screen name="CorporateReports"   component={CorporateReportsScreen} />
-            <Stack.Screen name="CorporateProfile"   component={CorporateProfileScreen} />
+            <Stack.Screen name="Insurance" component={InsuranceScreen} />
+            <Stack.Screen name="Reports"   component={ReportsScreen} />
+            <Stack.Screen name="Profile"   component={ProfileScreen} />
             <Stack.Screen name="ApiSettings"        component={ApiSettingsScreen} />
 
           </Stack.Navigator>
