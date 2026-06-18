@@ -1,6 +1,7 @@
 // app/corporate/home.tsx
-import Ionicons from "react-native-vector-icons/Ionicons";
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import { useNavigation } from "@react-navigation/native";
+import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import React, { useEffect, useState } from "react";
 import {
   Image,
@@ -13,11 +14,10 @@ import {
   View,
 } from "react-native";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
+import Ionicons from "react-native-vector-icons/Ionicons";
 import { useLang } from "../../context/LangContext";
-import { useNavigation } from "@react-navigation/native";
-import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
+import { CORPORATE_NAV_BOTTOM, CORPORATE_NAV_ITEMS, type NavItem } from "../../navigation/navItems";
 import type { RootStackParamList } from "../../navigation/types";
-import { CORPORATE_NAV_ITEMS, CORPORATE_NAV_BOTTOM, type NavItem } from "../../navigation/navItems";
 
 const TAB_HEIGHT    = 70;
 const FAB_SIZE      = 64;
@@ -210,11 +210,11 @@ export default function CorporateAdminHomeScreen() {
               <Image source={require("../../assets/images/icon.png")} style={s.fabLogo} resizeMode="contain" />
             </TouchableOpacity>
           </View>
-          <TouchableOpacity style={s.tabItem} onPress={() => handleNav("CorporateReports")}>
+          <TouchableOpacity style={s.tabItem} onPress={() => handleNav("Reports")}>
             <Ionicons name="bar-chart-outline" size={22} color="#fff" />
             <Text style={s.tabLabel}>Reports</Text>
           </TouchableOpacity>
-          <TouchableOpacity style={s.tabItem} onPress={() => handleNav("CorporateProfile")}>
+          <TouchableOpacity style={s.tabItem} onPress={() => handleNav("Profile")}>
             <View style={s.tabAvatarCircle}>
               <Ionicons name="person" size={14} color="#fff" />
             </View>

@@ -43,9 +43,8 @@ import WithdrawalsScreen from "./app/system-admin/withdrawals";
 import AddSubAdminScreen from "./app/corporate-admin/add-sub-admin";
 import ApiSettingsScreen from "./app/corporate-admin/api-settings";
 import CoverlettersScreen from "./app/corporate-admin/cover-letters";
+import CorporateAdminHomeScreen from "./app/corporate-admin/home";
 import SubAdminDashboardScreen from "./app/corporate-admin/sub-admin-dashboard";
-
-// ── Shared ────────────────────────────────────────────────────────────────────
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 import type { RootStackParamList } from "./navigation/types";
@@ -70,12 +69,12 @@ export default function App() {
             <Stack.Screen name="Signup"         component={SignupScreen} />
             <Stack.Screen name="ForgotPassword" component={ForgotPasswordScreen} />
 
-            {/* ── Shared ── */}
+            {/* ── Shared (used by both System Admin & Corporate Admin) ── */}
             <Stack.Screen name="Panel"     component={PanelScreen} />
             <Stack.Screen name="Profile"   component={ProfileScreen} />
-            <Stack.Screen name="Insurance" component={InsuranceScreen} />
             <Stack.Screen name="Reports"   component={ReportsScreen} />
             <Stack.Screen name="Settings"  component={SettingsScreen} />
+            <Stack.Screen name="Insurance" component={InsuranceScreen} />
 
             {/* ── System Admin ── */}
             <Stack.Screen name="SystemAdminHome"     component={SystemAdminHomeScreen} />
@@ -99,14 +98,11 @@ export default function App() {
             <Stack.Screen name="SystemAdminSettings" component={SystemAdminSettingsScreen} />
 
             {/* ── Corporate Admin (unique screens only) ── */}
-            <Stack.Screen name="CoverLetters"        component={CoverlettersScreen} />
+            <Stack.Screen name="Home"                component={CorporateAdminHomeScreen} />
+            <Stack.Screen name="CoverLetters"       component={CoverlettersScreen} />
             <Stack.Screen name="SubAdminDashboard"  component={SubAdminDashboardScreen} />
             <Stack.Screen name="AddSubAdmin"        component={AddSubAdminScreen} />
-            <Stack.Screen name="Insurance" component={InsuranceScreen} />
-            <Stack.Screen name="Reports"   component={ReportsScreen} />
-            <Stack.Screen name="Profile"   component={ProfileScreen} />
             <Stack.Screen name="ApiSettings"        component={ApiSettingsScreen} />
-
           </Stack.Navigator>
         </NavigationContainer>
       </ThemeLanguageProvider>

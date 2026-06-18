@@ -41,20 +41,22 @@ export const ADMIN_NAV_BOTTOM: NavItem[] = [
 ];
 
 // ── Corporate Admin ───────────────────────────────────────────────────────────
+// Reports / Profile / Insurance are the SAME shared screens System Admin uses
+// (registered once in App.tsx) — no separate "Corporate..." screens exist.
 
 export const CORPORATE_NAV_ITEMS: NavItem[] = [
   { label: "Home",              icon: "home-outline",             route: "Home" },
   { label: "Panel",             icon: "grid-outline",             route: "Panel" },
   { label: "Sub-Admin",         icon: "people-outline",           route: "SubAdminDashboard", hasChildren: true },
   { label: "Add Sub-Admin",     icon: "person-add-outline",       route: "AddSubAdmin" },
-  { label: "Insurance",         icon: "shield-checkmark-outline", route: "CorporateInsurance" },
+  { label: "Insurance",         icon: "shield-checkmark-outline", route: "Insurance" },
   { label: "Cover Letter",      icon: "document-text-outline",    route: "CoverLetters" },
-  { label: "Reports",           icon: "bar-chart-outline",        route: "CorporateReports", hasChildren: true },
+  { label: "Reports",           icon: "bar-chart-outline",        route: "Reports", hasChildren: true },
   { label: "API Settings",      icon: "code-slash-outline",       route: "ApiSettings" },
 ];
 
 export const CORPORATE_NAV_BOTTOM: NavItem[] = [
   { label: "Settings", icon: "settings-outline", route: "Settings" },
-  { label: "Profile",  icon: "person-outline",   route: "CorporateProfile" },
+  { label: "Profile",  icon: "person-outline",   route: "Profile" },
   { label: "Logout",   icon: "log-out-outline",  route: "Login", danger: true },
 ];
