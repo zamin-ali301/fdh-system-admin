@@ -1,13 +1,9 @@
 // screens/InsuranceScreen.tsx
-// Fetches live data from:
-//   GET /api/v1/InsuranceCase/corporate/{orgFhirId}/invoices/Panel
-//   ?IsGop=true|false&Page=N&PageSize=100
-// Auth: Bearer token from AsyncStorage ("fdh_access_token")
-// Org ID: from AsyncStorage ("fdh_user") → employee.organizationFhirId
+// Card-based layout (no horizontal scroll table)
+// Refresh button removed from header
 
 import Ionicons from "react-native-vector-icons/Ionicons";
 import MaterialCommunityIcons from "react-native-vector-icons/MaterialCommunityIcons";
-
 
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useNavigation } from "@react-navigation/native";
@@ -195,24 +191,28 @@ function statusLabel(status: string): string {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Table columns
+// Avatar initials helper
 // ─────────────────────────────────────────────────────────────────────────────
-const COLS: { label: string; key: keyof CaseEntry; width: number }[] = [
-  { label: "Patient Name",   key: "patientName",     width: 140 },
-  { label: "Employee",       key: "employee",         width: 120 },
-  { label: "Relation",       key: "relation",         width: 80  },
-  { label: "Hospital",       key: "hospital",         width: 130 },
-  { label: "Corporate",      key: "corporate",        width: 130 },
-  { label: "Company",        key: "company",          width: 130 },
-  { label: "Folio No",       key: "folioNo",          width: 100 },
-  { label: "Policy No",      key: "policyNo",         width: 120 },
-  { label: "Type",           key: "caseType",         width: 80  },
-  { label: "Sub-Type",       key: "caseSubType",      width: 80  },
-  { label: "Status",         key: "status",           width: 130 },
-  { label: "GOP No",         key: "gopNo",            width: 160 },
-  { label: "Req. Amt",       key: "requestedAmount",  width: 120 },
-  { label: "Appr. Amt",      key: "approvedAmount",   width: 120 },
+const AVATAR_COLORS = [
+  "#1A56A4", "#16A34A", "#D97706", "#9333EA",
+  "#DC2626", "#0891B2", "#DB2777", "#65A30D",
 ];
+
+function avatarColor(name: string): string {
+  let hash = 0;
+  for (let i = 0; i < name.length; i++) hash = name.charCodeAt(i) + ((hash << 5) - hash);
+  return AVATAR_COLORS[Math.abs(hash) % AVATAR_COLORS.length];
+}
+
+function initials(name: string): string {
+  if (!name || name === "—") return "?";
+  return name
+    .split(" ")
+    .map((w) => w[0] ?? "")
+    .join("")
+    .slice(0, 2)
+    .toUpperCase();
+}
 
 const FILTER_FIELDS = [
   "Patient", "Employee", "Company", "Corporate",
@@ -258,7 +258,6 @@ function DetailModal({
           </TouchableOpacity>
 
           <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: 32 }}>
-            {/* Status badge up top */}
             <View style={[dm.statusRow, { backgroundColor: sc + "12", borderColor: sc + "30", borderWidth: 1 }]}>
               <View style={[dm.statusDot, { backgroundColor: sc }]} />
               <Text style={[dm.statusText, { color: sc }]}>{statusLabel(entry.status)}</Text>
@@ -344,6 +343,151 @@ const dm = StyleSheet.create({
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
+// Case Card component
+// ─────────────────────────────────────────────────────────────────────────────
+function CaseCard({
+  item,
+  colors,
+  onPress,
+}: {
+  item:    CaseEntry;
+  colors:  Colors;
+  onPress: () => void;
+}) {
+  const sc      = statusColor(item.status);
+  const bgColor = avatarColor(item.patientName);
+  const ini     = initials(item.patientName);
+
+  return (
+    <TouchableOpacity
+      style={[cc.card, { backgroundColor: colors.card ?? colors.surface ?? "#fff", borderColor: colors.border ?? "#E5E7EB" }]}
+      onPress={onPress}
+      activeOpacity={0.75}
+    >
+      {/* Card header row */}
+      <View style={cc.cardHeader}>
+        <View style={[cc.avatar, { backgroundColor: bgColor + "22", borderColor: bgColor + "55" }]}>
+          <Text style={[cc.avatarTxt, { color: bgColor }]}>{ini}</Text>
+        </View>
+        <View style={{ flex: 1 }}>
+          <Text style={[cc.patientName, { color: colors.text }]} numberOfLines={1}>
+            {item.patientName}
+          </Text>
+          <Text style={[cc.hospitalName, { color: colors.textMuted ?? "#888" }]} numberOfLines={1}>
+            {item.hospital}
+          </Text>
+        </View>
+        <View style={[cc.statusBadge, { backgroundColor: sc + "15", borderColor: sc + "40" }]}>
+          <Text style={[cc.statusText, { color: sc }]}>{statusLabel(item.status)}</Text>
+        </View>
+      </View>
+
+      {/* Divider */}
+      <View style={[cc.divider, { backgroundColor: colors.border ?? "#E5E7EB" }]} />
+
+      {/* Metadata grid — 2 columns */}
+      <View style={cc.metaGrid}>
+        <MetaCell label="CREATED ON"  value={item.createdDate !== "—" ? item.createdDate.split(",")[0] : "—"} colors={colors} />
+        <MetaCell label="CREATED BY"  value={item.assignedTo} colors={colors} />
+        <MetaCell label="EDITED ON"   value={item.date !== "—" ? item.date.split(",")[0] : "—"} colors={colors} />
+        <MetaCell label="EDITED BY"   value="—" colors={colors} />
+      </View>
+
+      {/* Action buttons row */}
+      <View style={cc.actionRow}>
+        <TouchableOpacity
+          style={[cc.actionBtn, cc.actionBtnLeft, { borderColor: colors.primary ?? "#1A56A4" }]}
+          onPress={onPress}
+          activeOpacity={0.8}
+        >
+          <Ionicons name="document-text-outline" size={14} color={colors.primary ?? "#1A56A4"} />
+          <Text style={[cc.actionBtnTxt, { color: colors.primary ?? "#1A56A4" }]}>
+            {item.gopNo !== "—" ? `GOP (${item.gopNo})` : `Case (${item.caseId})`}
+          </Text>
+        </TouchableOpacity>
+        <TouchableOpacity
+          style={[cc.actionBtn, cc.actionBtnRight, { borderColor: "#16A34A" }]}
+          onPress={onPress}
+          activeOpacity={0.8}
+        >
+          <MaterialCommunityIcons name="office-building-outline" size={14} color="#16A34A" />
+          <Text style={[cc.actionBtnTxt, { color: "#16A34A" }]} numberOfLines={1}>
+            {item.corporate !== "—" ? item.corporate : item.company}
+          </Text>
+        </TouchableOpacity>
+      </View>
+    </TouchableOpacity>
+  );
+}
+
+function MetaCell({ label, value, colors }: { label: string; value: string; colors: Colors }) {
+  return (
+    <View style={cc.metaCell}>
+      <Text style={[cc.metaLabel, { color: colors.textMuted ?? "#9CA3AF" }]}>{label}</Text>
+      <Text style={[cc.metaValue, { color: colors.text }]} numberOfLines={1}>{value}</Text>
+    </View>
+  );
+}
+
+const cc = StyleSheet.create({
+  card: {
+    marginHorizontal: 16,
+    marginBottom: 10,
+    borderRadius: 14,
+    borderWidth: 1,
+    overflow: "hidden",
+    elevation: 2,
+    shadowColor: "#000",
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.07,
+    shadowRadius: 4,
+  },
+  cardHeader:   { flexDirection: "row", alignItems: "center", padding: 14, gap: 10 },
+  avatar: {
+    width: 44, height: 44, borderRadius: 22,
+    borderWidth: 1.5, alignItems: "center", justifyContent: "center",
+  },
+  avatarTxt:    { fontSize: 15, fontWeight: "800" },
+  patientName:  { fontSize: 15, fontWeight: "700" },
+  hospitalName: { fontSize: 12, marginTop: 2 },
+  statusBadge:  { borderRadius: 20, paddingHorizontal: 10, paddingVertical: 4, borderWidth: 1 },
+  statusText:   { fontSize: 10, fontWeight: "700" },
+  divider:      { height: StyleSheet.hairlineWidth, marginHorizontal: 0 },
+  metaGrid: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+  },
+  metaCell: {
+    width: "50%",
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: "rgba(0,0,0,0.06)",
+  },
+  metaLabel:  { fontSize: 9, fontWeight: "700", letterSpacing: 0.5, textTransform: "uppercase", marginBottom: 2 },
+  metaValue:  { fontSize: 12, fontWeight: "600" },
+  actionRow: {
+    flexDirection: "row",
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: "rgba(0,0,0,0.06)",
+  },
+  actionBtn: {
+    flex: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    paddingVertical: 11,
+    gap: 6,
+  },
+  actionBtnLeft: {
+    borderRightWidth: StyleSheet.hairlineWidth,
+    borderRightColor: "rgba(0,0,0,0.08)",
+  },
+  actionBtnRight: {},
+  actionBtnTxt: { fontSize: 12, fontWeight: "700" },
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
 // Main screen
 // ─────────────────────────────────────────────────────────────────────────────
 export default function InsuranceScreen() {
@@ -403,7 +547,6 @@ export default function InsuranceScreen() {
         Accept: "application/json",
       };
 
-      // Resolve org FHIR ID
       const user = rawUser ? JSON.parse(rawUser) : {};
       let orgFhirId: number | null = extractOrgFhirId(user);
 
@@ -423,7 +566,6 @@ export default function InsuranceScreen() {
         return;
       }
 
-      // Fetch all pages (up to 500 rows)
       const isGop      = activeTab === "GOPs";
       const allRows: CaseEntry[] = [];
       let page          = 1;
@@ -438,7 +580,6 @@ export default function InsuranceScreen() {
         const res = await fetch(url, { headers });
 
         if (!res.ok) {
-          // Fallback: try without IsGop param on first page
           if (page === 1) {
             const url2 =
               `${BASE_URL}/api/${API_VER}/InsuranceCase/corporate/${orgFhirId}/invoices/Panel` +
@@ -571,54 +712,15 @@ export default function InsuranceScreen() {
   const activeFilterCount = Object.values(filterValues).filter(Boolean).length;
   const s = makeStyles(colors);
 
-  // ── Summary counts ─────────────────────────────────────────────────────────
   const totalAll     = allEntries.length;
   const totalIssued  = allEntries.filter((e) => e.status.toLowerCase().includes("issued") || e.status.toLowerCase().includes("approved")).length;
   const totalPending = allEntries.filter((e) => e.status.toLowerCase().includes("pending") || e.status.toLowerCase().includes("requested")).length;
-
-  // ── Row renderer ──────────────────────────────────────────────────────────
-  const renderRow = ({ item, index }: { item: CaseEntry; index: number }) => (
-    <TouchableOpacity
-      style={[s.tableRow, index % 2 === 1 && s.tableRowAlt]}
-      onPress={() => { setSelectedEntry(item); setDetailVisible(true); }}
-      activeOpacity={0.72}
-    >
-      {COLS.map((col) => {
-        if (col.key === "status") {
-          const c = statusColor(item.status);
-          return (
-            <View key={col.key} style={[s.cell, { width: col.width }]}>
-              <View style={[s.statusBadge, { backgroundColor: c + "15", borderColor: c + "40", borderWidth: 1 }]}>
-                <Text style={[s.statusText, { color: c }]} numberOfLines={1}>
-                  {statusLabel(item.status)}
-                </Text>
-              </View>
-            </View>
-          );
-        }
-        const val = item[col.key] as string;
-        const isAmount = col.key === "requestedAmount" || col.key === "approvedAmount" || col.key === "estimatedAmount";
-        return (
-          <Text
-            key={col.key}
-            style={[
-              s.cell, s.cellText, { width: col.width },
-              isAmount && val !== "—" && { color: "#16A34A", fontWeight: "700" },
-            ]}
-            numberOfLines={1}
-          >
-            {val}
-          </Text>
-        );
-      })}
-    </TouchableOpacity>
-  );
 
   // ── Render ────────────────────────────────────────────────────────────────
   return (
     <SafeAreaView style={s.container}>
 
-      {/* ── Header ─────────────────────────────────────────────────────────── */}
+      {/* ── Header ── (no refresh button) */}
       <View style={s.header}>
         <TouchableOpacity style={s.iconBtn} onPress={() => navigation.goBack()}>
           <Ionicons name="arrow-back" size={20} color={colors.primary} />
@@ -627,12 +729,9 @@ export default function InsuranceScreen() {
           <Text style={s.headerTitle}>Insurance Panel</Text>
           <Text style={s.headerSubtitle} numberOfLines={1}>GOPs & Settlements tracker</Text>
         </View>
-        <TouchableOpacity style={s.iconBtn} onPress={() => fetchCases(true)}>
-          <Ionicons name="refresh-outline" size={20} color={colors.primary} />
-        </TouchableOpacity>
       </View>
 
-      {/* ── Summary cards ──────────────────────────────────────────────────── */}
+      {/* ── Summary cards */}
       <View style={s.summaryRow}>
         <View style={[s.summaryCard, { borderLeftColor: colors.primary ?? "#1A56A4" }]}>
           <Text style={s.summaryNum}>{totalAll}</Text>
@@ -648,7 +747,7 @@ export default function InsuranceScreen() {
         </View>
       </View>
 
-      {/* ── Tabs ───────────────────────────────────────────────────────────── */}
+      {/* ── Tabs */}
       <View style={s.tabRow}>
         {(["GOPs", "Settlements"] as const).map((tab) => (
           <TouchableOpacity
@@ -661,13 +760,13 @@ export default function InsuranceScreen() {
         ))}
       </View>
 
-      {/* ── Search + Filter toggle ─────────────────────────────────────────── */}
+      {/* ── Search + Filter */}
       <View style={s.searchRow}>
         <View style={s.searchBox}>
           <Ionicons name="search-outline" size={14} color={colors.textMuted} />
           <TextInput
             style={s.searchInput}
-            placeholder="Search patient, company, GOP, folio…"
+            placeholder="Search patient,company,GOP"
             placeholderTextColor={colors.placeholder}
             value={searchText}
             onChangeText={(t) => { setSearchText(t); setCurrentPage(1); }}
@@ -689,7 +788,7 @@ export default function InsuranceScreen() {
         </TouchableOpacity>
       </View>
 
-      {/* ── Body ───────────────────────────────────────────────────────────── */}
+      {/* ── Body */}
       {loading ? (
         <View style={s.centerState}>
           <ActivityIndicator size="large" color={colors.primary} />
@@ -704,8 +803,10 @@ export default function InsuranceScreen() {
           </TouchableOpacity>
         </View>
       ) : (
-        <ScrollView
-          style={{ flex: 1 }}
+        <FlatList
+          data={pageData}
+          keyExtractor={(item) => item.id + item.invoiceId}
+          contentContainerStyle={{ paddingTop: 10, paddingBottom: 16 }}
           showsVerticalScrollIndicator={false}
           refreshControl={
             <RefreshControl
@@ -715,94 +816,75 @@ export default function InsuranceScreen() {
               tintColor={colors.primary}
             />
           }
-        >
-          {/* Horizontal table */}
-          <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-            <View>
-              {/* Table header */}
-              <View style={s.tableHeader}>
-                {COLS.map((col) => (
-                  <Text key={col.key} style={[s.headerCell, { width: col.width }]} numberOfLines={1}>
-                    {col.label.toUpperCase()}
-                  </Text>
-                ))}
-              </View>
-
-              {/* Table body */}
-              {pageData.length === 0 ? (
-                <View style={s.emptyState}>
-                  <MaterialCommunityIcons name="file-search-outline" size={48} color={colors.border ?? "#ccc"} />
-                  <Text style={s.emptyTitle}>No cases found</Text>
-                  <Text style={s.emptySubtitle}>
-                    {allEntries.length === 0
-                      ? "Pull to refresh or check your connection"
-                      : "Adjust your search or clear filters"}
-                  </Text>
-                </View>
-              ) : (
-                <FlatList
-                  data={pageData}
-                  keyExtractor={(item) => item.id + item.invoiceId}
-                  renderItem={renderRow}
-                  scrollEnabled={false}
-                />
-              )}
+          ListEmptyComponent={
+            <View style={s.emptyState}>
+              <MaterialCommunityIcons name="file-search-outline" size={48} color={colors.border ?? "#ccc"} />
+              <Text style={s.emptyTitle}>No cases found</Text>
+              <Text style={s.emptySubtitle}>
+                {allEntries.length === 0
+                  ? "Pull to refresh or check your connection"
+                  : "Adjust your search or clear filters"}
+              </Text>
             </View>
-          </ScrollView>
-
-          {/* ── Pagination ─────────────────────────────────────────────────── */}
-          {filtered.length > 0 && (
-            <View style={s.paginationBar}>
-              {/* Info + per-page selector */}
-              <View>
-                <Text style={s.paginationInfo}>
-                  {pageStart + 1}–{Math.min(pageStart + pageSize, filtered.length)} of {filtered.length}
-                  {totalFromApi > filtered.length ? ` (${totalFromApi} total on server)` : ""}
-                </Text>
-                <View style={s.perPageRow}>
-                  <Text style={s.perPageLabel}>Per page: </Text>
-                  {PAGE_SIZE_OPTIONS.map((sz) => (
+          }
+          renderItem={({ item }) => (
+            <CaseCard
+              item={item}
+              colors={colors}
+              onPress={() => { setSelectedEntry(item); setDetailVisible(true); }}
+            />
+          )}
+          ListFooterComponent={
+            filtered.length > 0 ? (
+              <View style={s.paginationBar}>
+                <View>
+                  <Text style={s.paginationInfo}>
+                    {pageStart + 1}–{Math.min(pageStart + pageSize, filtered.length)} of {filtered.length}
+                    {totalFromApi > filtered.length ? ` (${totalFromApi} total on server)` : ""}
+                  </Text>
+                  <View style={s.perPageRow}>
+                    <Text style={s.perPageLabel}>Per page: </Text>
+                    {PAGE_SIZE_OPTIONS.map((sz) => (
+                      <TouchableOpacity
+                        key={sz}
+                        style={[s.perPageBtn, pageSize === sz && s.perPageBtnActive]}
+                        onPress={() => { setPageSize(sz); setCurrentPage(1); }}
+                      >
+                        <Text style={[s.perPageText, pageSize === sz && s.perPageTextActive]}>{sz}</Text>
+                      </TouchableOpacity>
+                    ))}
+                  </View>
+                </View>
+                <View style={s.pageButtons}>
+                  <TouchableOpacity style={[s.pageBtn, safePage === 1 && s.pageBtnDisabled]} onPress={() => goTo(1)} disabled={safePage === 1}>
+                    <Text style={s.pageBtnText}>«</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity style={[s.pageBtn, safePage === 1 && s.pageBtnDisabled]} onPress={() => goTo(safePage - 1)} disabled={safePage === 1}>
+                    <Text style={s.pageBtnText}>‹</Text>
+                  </TouchableOpacity>
+                  {pageButtons().map((p) => (
                     <TouchableOpacity
-                      key={sz}
-                      style={[s.perPageBtn, pageSize === sz && s.perPageBtnActive]}
-                      onPress={() => { setPageSize(sz); setCurrentPage(1); }}
+                      key={p}
+                      style={[s.pageBtn, p === safePage && s.pageBtnActive]}
+                      onPress={() => goTo(p)}
                     >
-                      <Text style={[s.perPageText, pageSize === sz && s.perPageTextActive]}>{sz}</Text>
+                      <Text style={[s.pageBtnText, p === safePage && s.pageBtnTextActive]}>{p}</Text>
                     </TouchableOpacity>
                   ))}
+                  <TouchableOpacity style={[s.pageBtn, safePage === totalPages && s.pageBtnDisabled]} onPress={() => goTo(safePage + 1)} disabled={safePage === totalPages}>
+                    <Text style={s.pageBtnText}>›</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity style={[s.pageBtn, safePage === totalPages && s.pageBtnDisabled]} onPress={() => goTo(totalPages)} disabled={safePage === totalPages}>
+                    <Text style={s.pageBtnText}>»</Text>
+                  </TouchableOpacity>
                 </View>
               </View>
-
-              {/* Page buttons */}
-              <View style={s.pageButtons}>
-                <TouchableOpacity style={[s.pageBtn, safePage === 1 && s.pageBtnDisabled]} onPress={() => goTo(1)} disabled={safePage === 1}>
-                  <Text style={s.pageBtnText}>«</Text>
-                </TouchableOpacity>
-                <TouchableOpacity style={[s.pageBtn, safePage === 1 && s.pageBtnDisabled]} onPress={() => goTo(safePage - 1)} disabled={safePage === 1}>
-                  <Text style={s.pageBtnText}>‹</Text>
-                </TouchableOpacity>
-                {pageButtons().map((p) => (
-                  <TouchableOpacity
-                    key={p}
-                    style={[s.pageBtn, p === safePage && s.pageBtnActive]}
-                    onPress={() => goTo(p)}
-                  >
-                    <Text style={[s.pageBtnText, p === safePage && s.pageBtnTextActive]}>{p}</Text>
-                  </TouchableOpacity>
-                ))}
-                <TouchableOpacity style={[s.pageBtn, safePage === totalPages && s.pageBtnDisabled]} onPress={() => goTo(safePage + 1)} disabled={safePage === totalPages}>
-                  <Text style={s.pageBtnText}>›</Text>
-                </TouchableOpacity>
-                <TouchableOpacity style={[s.pageBtn, safePage === totalPages && s.pageBtnDisabled]} onPress={() => goTo(totalPages)} disabled={safePage === totalPages}>
-                  <Text style={s.pageBtnText}>»</Text>
-                </TouchableOpacity>
-              </View>
-            </View>
-          )}
-        </ScrollView>
+            ) : null
+          }
+        />
       )}
 
-      {/* ── Filter sidebar ─────────────────────────────────────────────────── */}
+      {/* ── Filter sidebar */}
       {filterOpen && (
         <TouchableOpacity style={s.filterOverlay} activeOpacity={1} onPress={closeFilter} />
       )}
@@ -818,7 +900,6 @@ export default function InsuranceScreen() {
             </TouchableOpacity>
           </View>
           <View style={[s.filterDivider, { backgroundColor: colors.border }]} />
-
           <ScrollView showsVerticalScrollIndicator={false} style={{ flex: 1 }}>
             {FILTER_FIELDS.map((field) => (
               <View key={field} style={s.filterGroup}>
@@ -840,7 +921,6 @@ export default function InsuranceScreen() {
               </View>
             ))}
           </ScrollView>
-
           <TouchableOpacity
             style={[s.filterApply, { backgroundColor: colors.primary }]}
             onPress={closeFilter}
@@ -850,7 +930,7 @@ export default function InsuranceScreen() {
         </Animated.View>
       )}
 
-      {/* ── Detail modal ───────────────────────────────────────────────────── */}
+      {/* ── Detail modal */}
       <DetailModal
         visible={detailVisible}
         entry={selectedEntry}
@@ -871,7 +951,7 @@ function makeStyles(colors: Colors) {
   return StyleSheet.create({
     container: { flex: 1, backgroundColor: colors.background },
 
-    // Header
+    // Header — no refresh button, just back + title
     header: {
       flexDirection: "row", alignItems: "center", gap: 12,
       paddingHorizontal: 16, paddingVertical: 12,
@@ -924,7 +1004,7 @@ function makeStyles(colors: Colors) {
       borderRadius: 8, paddingHorizontal: 10, paddingVertical: 8,
       borderWidth: 1, borderColor: colors.border,
     },
-    searchInput:    { flex: 1, fontSize: 13, color: colors.inputText ?? colors.text },
+    searchInput:     { flex: 1, fontSize: 13, color: colors.inputText ?? colors.text },
     filterBtn: {
       flexDirection: "row", alignItems: "center", gap: 5,
       paddingHorizontal: 12, paddingVertical: 8, borderRadius: 8,
@@ -944,33 +1024,8 @@ function makeStyles(colors: Colors) {
     retryBtn:    { marginTop: 18, borderRadius: 8, paddingHorizontal: 28, paddingVertical: 11 },
     retryText:   { color: "#fff", fontWeight: "700", fontSize: 14 },
 
-    // Table
-    tableHeader: {
-      flexDirection: "row",
-      backgroundColor: colors.surfaceSecondary ?? colors.primaryLight ?? "#EFF3FA",
-      borderBottomWidth: 2, borderBottomColor: colors.border,
-      paddingVertical: 11, paddingHorizontal: 14,
-    },
-    headerCell: {
-      fontSize: 10, fontWeight: "800",
-      color: colors.textMuted ?? "#888",
-      letterSpacing: 0.4,
-    },
-    tableRow: {
-      flexDirection: "row", alignItems: "center",
-      paddingVertical: 11, paddingHorizontal: 14,
-      borderBottomWidth: StyleSheet.hairlineWidth,
-      borderBottomColor: colors.borderLight ?? colors.border,
-      backgroundColor: colors.surface,
-    },
-    tableRowAlt: { backgroundColor: colors.surfaceSecondary ?? colors.background },
-    cell:        { paddingRight: 8, justifyContent: "center" },
-    cellText:    { fontSize: 12, color: colors.text },
-    statusBadge: { borderRadius: 5, paddingHorizontal: 7, paddingVertical: 3, alignSelf: "flex-start" },
-    statusText:  { fontSize: 10, fontWeight: "700" },
-
     // Empty
-    emptyState:    { alignItems: "center", paddingVertical: 60, minWidth: 420 },
+    emptyState:    { alignItems: "center", paddingVertical: 60, paddingHorizontal: 32 },
     emptyTitle:    { fontSize: 15, fontWeight: "600", color: colors.textMuted, marginTop: 12 },
     emptySubtitle: { fontSize: 12, color: colors.placeholder, marginTop: 4, textAlign: "center" },
 
@@ -981,6 +1036,7 @@ function makeStyles(colors: Colors) {
       paddingHorizontal: 16, paddingVertical: 12, gap: 8,
       borderTopWidth: 1, borderTopColor: colors.border,
       backgroundColor: colors.surface,
+      marginTop: 4,
     },
     paginationInfo: { fontSize: 11, color: colors.textMuted, marginBottom: 4 },
     perPageRow:     { flexDirection: "row", alignItems: "center", gap: 4 },
