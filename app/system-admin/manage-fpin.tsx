@@ -43,18 +43,18 @@ export default function ManageFPinScreen() {
   const s = styles(colors, isDark);
 
   const handleSetPin = async () => {
-    if (!pin || pin.length !== 4) { Alert.alert("Invalid PIN", "F-Pin must be exactly 4 digits."); return; }
-    if (pin !== confirm)           { Alert.alert("Mismatch",   "PINs do not match."); return; }
+    if (!pin || pin.length !== 4) { Alert.alert("Invalid PIN", "Must be 4 digits."); return; }
+    if (pin !== confirm)           { Alert.alert("Mismatch",   "PINs don't match."); return; }
     setLoading(true);
     try {
       const res = await fetch(`${API_BASE}/api/v${API_VER}/Wallet/SetFPin`, {
         method: "POST", headers: await authHeaders(),
         body: JSON.stringify({ fPin: pin }),
       });
-      if (!res.ok) throw new Error("Failed to set F-Pin");
-      Alert.alert("Success", "F-Pin has been set successfully.");
+      if (!res.ok) throw new Error("Could not save PIN.");
+      Alert.alert("Done", "PIN saved.");
       setPin(""); setConfirm("");
-    } catch (e: any) { Alert.alert("Error", e?.message ?? "Failed to set F-Pin."); }
+    } catch (e: any) { Alert.alert("Error", e?.message ?? "Could not save PIN."); }
     finally { setLoading(false); }
   };
 
@@ -68,8 +68,8 @@ export default function ManageFPinScreen() {
             <Ionicons name="arrow-back" size={18} color={PRIMARY} />
           </TouchableOpacity>
           <View style={{ flex: 1 }}>
-            <Text style={[s.headerTitle, { color: TEXT }]}>Manage F-Pin</Text>
-            <Text style={[s.headerSub,   { color: MUTED }]}>Set or update your 4-digit wallet security PIN</Text>
+            <Text style={[s.headerTitle, { color: TEXT }]}>F-Pin</Text>
+            <Text style={[s.headerSub,   { color: MUTED }]}>4-digit wallet security PIN</Text>
           </View>
         </View>
 
@@ -80,17 +80,17 @@ export default function ManageFPinScreen() {
             <View style={[s.notice, { backgroundColor: "#21367d", borderColor: PRIMARY + "30" }]}>
               <Ionicons name="shield-checkmark-outline" size={18} color={PRIMARY} />
               <Text style={[s.noticeTxt, { color: "#b3b3b3" }]}>
-                F-Pin is a 4-digit security PIN used for wallet transactions. Keep it secure and do not share with anyone.
+                Used for wallet transactions. Do not share with anyone.
               </Text>
             </View>
 
             {/* Enter F-Pin */}
-            <Text style={[s.label, { color: TEXT }]}>Enter F-Pin <Text style={{ color: "#EF4444" }}>*</Text></Text>
+            <Text style={[s.label, { color: TEXT }]}>New PIN <Text style={{ color: "#EF4444" }}>*</Text></Text>
             <View style={[s.inputWrap, { backgroundColor: INPUT_BG, borderColor: BORDER }]}>
               <Ionicons name="lock-closed-outline" size={16} color={MUTED} />
               <TextInput
                 style={[s.pinInput, { color: TEXT }]}
-                placeholder="Enter F-Pin"
+                placeholder="Enter 4 digits"
                 placeholderTextColor={MUTED}
                 secureTextEntry={!showPin}
                 keyboardType="numeric"
@@ -111,12 +111,12 @@ export default function ManageFPinScreen() {
             </View>
 
             {/* Confirm F-Pin */}
-            <Text style={[s.label, { color: TEXT, marginTop: 8 }]}>Confirm F-Pin <Text style={{ color: "#EF4444" }}>*</Text></Text>
+            <Text style={[s.label, { color: TEXT, marginTop: 8 }]}>Confirm <Text style={{ color: "#EF4444" }}>*</Text></Text>
             <View style={[s.inputWrap, { backgroundColor: INPUT_BG, borderColor: BORDER }]}>
               <Ionicons name="lock-closed-outline" size={16} color={MUTED} />
               <TextInput
                 style={[s.pinInput, { color: TEXT }]}
-                placeholder="Confirm F-Pin"
+                placeholder="Re-enter PIN"
                 placeholderTextColor={MUTED}
                 secureTextEntry={!showConfirm}
                 keyboardType="numeric"
@@ -134,7 +134,7 @@ export default function ManageFPinScreen() {
               <View style={s.matchRow}>
                 <Ionicons name={pin === confirm ? "checkmark-circle" : "close-circle"} size={14} color={pin === confirm ? "#16A34A" : "#EF4444"} />
                 <Text style={{ fontSize: 12, color: pin === confirm ? "#16A34A" : "#EF4444" }}>
-                  {pin === confirm ? "PINs match" : "PINs do not match"}
+                  {pin === confirm ? "Match" : "No match"}
                 </Text>
               </View>
             )}
@@ -142,10 +142,10 @@ export default function ManageFPinScreen() {
             {/* Buttons */}
             <View style={[s.btnRow, { marginTop: 24 }]}>
               <TouchableOpacity style={[s.resetBtn, { borderColor: BORDER }]} onPress={() => { setPin(""); setConfirm(""); }}>
-                <Text style={[s.resetTxt, { color: MUTED }]}>Reset</Text>
+                <Text style={[s.resetTxt, { color: MUTED }]}>Clear</Text>
               </TouchableOpacity>
               <TouchableOpacity style={[s.setBtn, { backgroundColor: PRIMARY, opacity: loading ? 0.7 : 1 }]} onPress={handleSetPin} disabled={loading}>
-                {loading ? <ActivityIndicator color="#fff" /> : <Text style={s.setBtnTxt}>Set F-Pin</Text>}
+                {loading ? <ActivityIndicator color="#fff" /> : <Text style={s.setBtnTxt}>Save PIN</Text>}
               </TouchableOpacity>
             </View>
           </View>
@@ -168,7 +168,7 @@ function styles(colors: any, isDark: boolean) {
     noticeTxt:   { fontSize: 13, flex: 1, lineHeight: 18 },
     label:       { fontSize: 13, fontWeight: "600", marginBottom: 8 },
     inputWrap:   { flexDirection: "row", alignItems: "center", borderWidth: 1, borderRadius: 10, paddingHorizontal: 13 },
-    pinInput:    { flex: 1, paddingVertical: 12, fontSize: 20, letterSpacing: 8 },
+    pinInput:    { flex: 1, paddingVertical: 12, fontSize: 15, letterSpacing: 2 },
     eyeBtn:      { padding: 8 },
     dotsRow:     { flexDirection: "row", justifyContent: "center", gap: 10, marginTop: 12, marginBottom: 4 },
     dot:         { width: 10, height: 10, borderRadius: 5 },

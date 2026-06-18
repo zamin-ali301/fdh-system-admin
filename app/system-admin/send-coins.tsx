@@ -132,7 +132,7 @@ export default function SendFDHCoinsScreen() {
               <View style={s.searchRow}>
                 <View style={[s.inputWrap, { flex: 1, backgroundColor: INPUT_BG, borderColor: BORDER }]}>
                   <Ionicons name="search-outline" size={15} color={MUTED} />
-                  <TextInput style={[s.input, { color: TEXT }]} placeholder="Enter Patient FDH ID (e.g., PP1234)" placeholderTextColor={MUTED} value={patientId} onChangeText={setPatientId} autoCapitalize="none" />
+                  <TextInput style={[s.input, { color: TEXT }]} placeholder="Enter Patient FDH ID" placeholderTextColor={MUTED} value={patientId} onChangeText={setPatientId} autoCapitalize="none" />
                 </View>
                 <TouchableOpacity style={[s.searchBtn, { backgroundColor: PRIMARY, opacity: searching ? 0.7 : 1 }]} onPress={handleSearchPatient} disabled={searching}>
                   {searching ? <ActivityIndicator size="small" color="#fff" /> : <Text style={s.searchBtnTxt}>Search</Text>}
@@ -177,7 +177,7 @@ export default function SendFDHCoinsScreen() {
               <View style={s.searchRow}>
                 <View style={[s.inputWrap, { flex: 1, backgroundColor: INPUT_BG, borderColor: BORDER }]}>
                   <Ionicons name="search-outline" size={15} color={MUTED} />
-                  <TextInput style={[s.input, { color: TEXT }]} placeholder="Enter Corporate ID or Org Name" placeholderTextColor={MUTED} value={corpId} onChangeText={setCorpId} />
+                  <TextInput style={[s.input, { color: TEXT }]} placeholder="Enter Corporate ID" placeholderTextColor={MUTED} value={corpId} onChangeText={setCorpId} />
                 </View>
                 <TouchableOpacity style={[s.searchBtn, { backgroundColor: PRIMARY, opacity: searchingCorp ? 0.7 : 1 }]} onPress={handleSearchCorp} disabled={searchingCorp}>
                   {searchingCorp ? <ActivityIndicator size="small" color="#fff" /> : <Text style={s.searchBtnTxt}>Search</Text>}

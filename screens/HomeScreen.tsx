@@ -1,13 +1,12 @@
 import Ionicons from "react-native-vector-icons/Ionicons";
 import MaterialCommunityIcons from "react-native-vector-icons/MaterialCommunityIcons";
 
-
 import { useNavigation } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import React, { useState } from "react";
 import {
-    Image, Modal, Platform, SafeAreaView, ScrollView,
-    StyleSheet, Switch, Text, TouchableOpacity, View,
+  Image, Modal, Platform, SafeAreaView, ScrollView,
+  StyleSheet, Switch, Text, TouchableOpacity, View,
 } from "react-native";
 import { useLang } from "../context/LangContext";
 import type { RootStackParamList } from "../navigation/types";
@@ -23,17 +22,18 @@ export default function HomeScreen() {
 
   const isDark = theme === "dark";
 
-  const menuItems = [
-    { label: "Panel", icon: <MaterialCommunityIcons name="view-dashboard-outline" size={32} color={colors.primary} />, route: "/panel" },
-    { label: "Employee Profile",  icon: <Ionicons name="person-outline" size={32} color={colors.primary} />,                       route: "/eprofile" },
-    { label: "Reports",  icon: <Ionicons name="bar-chart-outline" size={32} color={colors.primary} />,                     route: "/reports" },
-    { label: "Insurance",     icon: <MaterialCommunityIcons name="shield-check-outline" size={32} color={colors.primary} />,    route: "/insurance" },
+  // ── route values must be keyof RootStackParamList ──
+  const menuItems: { label: string; icon: React.ReactNode; route: keyof RootStackParamList }[] = [
+    { label: "Panel",            icon: <MaterialCommunityIcons name="view-dashboard-outline" size={32} color={colors.primary} />, route: "Panel" },
+    { label: "Employee Profile", icon: <Ionicons name="person-outline"                       size={32} color={colors.primary} />, route: "CorporateProfile" },
+    { label: "Reports",          icon: <Ionicons name="bar-chart-outline"                    size={32} color={colors.primary} />, route: "CorporateReports" },
+    { label: "Insurance",        icon: <MaterialCommunityIcons name="shield-check-outline"   size={32} color={colors.primary} />, route: "CorporateInsurance" },
   ];
 
   const LANG_OPTIONS = [
-    { code: "en" as const, label: "English", native: "English",  flag: "🇬🇧" },
-    { code: "ur" as const, label: "Urdu",    native: "اردو",     flag: "🇵🇰" },
-    { code: "ar" as const, label: "Arabic",  native: "العربية",  flag: "🇸🇦" },
+    { code: "en" as const, label: "English", native: "English", flag: "🇬🇧" },
+    { code: "ur" as const, label: "Urdu",    native: "اردو",    flag: "🇵🇰" },
+    { code: "ar" as const, label: "Arabic",  native: "العربية", flag: "🇸🇦" },
   ];
 
   const s = styles(colors);
@@ -104,11 +104,11 @@ export default function HomeScreen() {
 
       {/* Tab bar */}
       <View style={[s.tabBar, { backgroundColor: colors.primary }]}>
-        <TouchableOpacity style={s.tabItem} onPress={() => navigation.navigate("/home")}>
+        <TouchableOpacity style={s.tabItem} onPress={() => navigation.navigate("Home")}>
           <Ionicons name="home" size={22} color="#fff" />
-          <Text style={s.tabLabel}>{t.back.replace("Back","Home") || "Home"}</Text>
+          <Text style={s.tabLabel}>Home</Text>
         </TouchableOpacity>
-        <TouchableOpacity style={s.tabItem} onPress={() => navigation.navigate("/panel")}>
+        <TouchableOpacity style={s.tabItem} onPress={() => navigation.navigate("Panel")}>
           <Ionicons name="grid-outline" size={22} color="#fff" />
           <Text style={s.tabLabel}>Dashboard</Text>
         </TouchableOpacity>
@@ -117,11 +117,11 @@ export default function HomeScreen() {
             <Image source={require("../assets/images/icon.png")} style={s.fabLogo} resizeMode="contain" />
           </TouchableOpacity>
         </View>
-        <TouchableOpacity style={s.tabItem} onPress={() => navigation.navigate("/insurance")}>
+        <TouchableOpacity style={s.tabItem} onPress={() => navigation.navigate("CorporateInsurance")}>
           <MaterialCommunityIcons name="shield-check-outline" size={22} color="#fff" />
           <Text style={s.tabLabel}>Insurance</Text>
         </TouchableOpacity>
-        <TouchableOpacity style={s.tabItem} onPress={() => navigation.navigate("/corporate-profile" as any)}>
+        <TouchableOpacity style={s.tabItem} onPress={() => navigation.navigate("CorporateProfile")}>
           <Ionicons name="person-circle-outline" size={22} color="#fff" />
           <Text style={s.tabLabel}>{t.profile}</Text>
         </TouchableOpacity>
@@ -215,10 +215,10 @@ export default function HomeScreen() {
             <View style={s.drawerSection}>
               <Text style={[s.drawerSectionTitle, { color: colors.textMuted }]}>OTHER</Text>
               {[
-                { icon: "notifications-outline",      label: t.notifications, sub: "Manage alerts",     iconBg: isDark ? "#450A0A" : "#FFF0F0", iconColor: "#EF4444" },
-                { icon: "shield-checkmark-outline",   label: t.security,      sub: "Manage your data",  iconBg: isDark ? "#0F2744" : "#F0F4FF", iconColor: colors.primary },
-                { icon: "help-circle-outline",        label: "Help & Support", sub: "FAQs and contact",  iconBg: isDark ? "#2E1065" : "#F5F0FF", iconColor: "#8B5CF6" },
-                { icon: "information-circle-outline", label: t.about,          sub: `${t.version} 1.0.0`, iconBg: isDark ? "#450A0A" : "#FFF0F0", iconColor: "#EF4444" },
+                { icon: "notifications-outline",      label: t.notifications,  sub: "Manage alerts",     iconBg: isDark ? "#450A0A" : "#FFF0F0", iconColor: "#EF4444" },
+                { icon: "shield-checkmark-outline",   label: t.security,       sub: "Manage your data",  iconBg: isDark ? "#0F2744" : "#F0F4FF", iconColor: colors.primary },
+                { icon: "help-circle-outline",        label: "Help & Support",  sub: "FAQs and contact",  iconBg: isDark ? "#2E1065" : "#F5F0FF", iconColor: "#8B5CF6" },
+                { icon: "information-circle-outline", label: t.about,           sub: `${t.version} 1.0.0`, iconBg: isDark ? "#450A0A" : "#FFF0F0", iconColor: "#EF4444" },
               ].map((item) => (
                 <TouchableOpacity key={item.label} style={[s.drawerRow, { borderBottomColor: colors.border }]}>
                   <View style={s.drawerRowLeft}>
@@ -244,7 +244,7 @@ export default function HomeScreen() {
 
 function styles(colors: ReturnType<typeof import("../context/LangContext").getColors>) {
   return StyleSheet.create({
-    safeArea:    { flex: 1 },
+    safeArea: { flex: 1 },
     header: {
       flexDirection: "row", justifyContent: "flex-end",
       paddingHorizontal: 16,
@@ -255,15 +255,15 @@ function styles(colors: ReturnType<typeof import("../context/LangContext").getCo
       width: 40, height: 40, borderRadius: 20,
       alignItems: "center", justifyContent: "center",
     },
-    scrollContent: { flexGrow: 1, paddingBottom: TAB_HEIGHT + 20 },
-    topSection:    { alignItems: "center", paddingTop: 8, paddingBottom: 24 },
-    logoContainer: { marginBottom: 12 },
-    logo:          { width: 110, height: 110 },
-    hiText:        { fontSize: 22, fontWeight: "800", marginBottom: 10 },
-    badgeRow:      { marginBottom: 10 },
-    badge:         { borderRadius: 20, paddingHorizontal: 18, paddingVertical: 7, borderWidth: 1 },
-    badgeText:     { fontSize: 13 },
-    infoRow:       { flexDirection: "row", gap: 10 },
+    scrollContent:  { flexGrow: 1, paddingBottom: TAB_HEIGHT + 20 },
+    topSection:     { alignItems: "center", paddingTop: 8, paddingBottom: 24 },
+    logoContainer:  { marginBottom: 12 },
+    logo:           { width: 110, height: 110 },
+    hiText:         { fontSize: 22, fontWeight: "800", marginBottom: 10 },
+    badgeRow:       { marginBottom: 10 },
+    badge:          { borderRadius: 20, paddingHorizontal: 18, paddingVertical: 7, borderWidth: 1 },
+    badgeText:      { fontSize: 13 },
+    infoRow:        { flexDirection: "row", gap: 10 },
     infoBadge: {
       borderRadius: 20, paddingHorizontal: 14, paddingVertical: 7,
       flexDirection: "row", alignItems: "center", gap: 4,
@@ -310,7 +310,7 @@ function styles(colors: ReturnType<typeof import("../context/LangContext").getCo
       shadowOpacity: 0.2, shadowRadius: 8, elevation: 10,
       borderWidth: 3,
     },
-    fabLogo:        { width: 44, height: 44 },
+    fabLogo:       { width: 44, height: 44 },
     modalBackdrop: {
       position: "absolute", top: 0, left: 0, right: 0, bottom: 0,
       backgroundColor: "rgba(0,0,0,0.5)",
@@ -333,7 +333,7 @@ function styles(colors: ReturnType<typeof import("../context/LangContext").getCo
       flexDirection: "row", alignItems: "center", justifyContent: "space-between",
       paddingVertical: 12, borderBottomWidth: 1,
     },
-    drawerRowLeft:      { flexDirection: "row", alignItems: "center", gap: 12, flex: 1 },
+    drawerRowLeft:       { flexDirection: "row", alignItems: "center", gap: 12, flex: 1 },
     drawerIconBox: {
       width: 36, height: 36, borderRadius: 10,
       alignItems: "center", justifyContent: "center",

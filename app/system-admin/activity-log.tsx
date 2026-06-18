@@ -412,7 +412,7 @@ export default function ActivityLogScreen() {
             <Ionicons name="search-outline" size={16} color={isDark ? "#64748B" : "#9CA3AF"} />
             <TextInput
               style={s.searchInput}
-              placeholder="Search in all fields..."
+              placeholder="Search in all fields"
               placeholderTextColor={isDark ? "#475569" : "#9CA3AF"}
               value={search}
               onChangeText={setSearch}

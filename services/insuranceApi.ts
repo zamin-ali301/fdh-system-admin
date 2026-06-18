@@ -151,7 +151,12 @@ export async function saveToken(res: LoginResponse): Promise<void> {
 }
 
 export async function clearTokens(): Promise<void> {
+<<<<<<< HEAD
   await AsyncStorage.multiRemove(["fdh_access_token", "fdh_refresh_token"]);
+=======
+  await AsyncStorage.removeItem("fdh_access_token");
+  await AsyncStorage.removeItem("fdh_refresh_token");
+>>>>>>> ecdc922 (Update screens ui across the app)
   console.log("🗑️ FDH tokens cleared");
 }
 

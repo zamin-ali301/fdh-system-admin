@@ -1,5 +1,5 @@
 // navigation/navItems.ts
-// Single source of truth for all system-admin nav items.
+// Single source of truth for ALL nav items (System Admin + Corporate Admin).
 // Import this in every screen instead of maintaining local NAV_ITEMS arrays.
 
 import type { RootStackParamList } from "./types";
@@ -11,6 +11,8 @@ export type NavItem = {
   hasChildren?: boolean;
   danger?: boolean;
 };
+
+// ── System Admin ──────────────────────────────────────────────────────────────
 
 export const ADMIN_NAV_ITEMS: NavItem[] = [
   { label: "Home",                icon: "home-outline",             route: "SystemAdminHome" },
@@ -33,7 +35,26 @@ export const ADMIN_NAV_ITEMS: NavItem[] = [
 ];
 
 export const ADMIN_NAV_BOTTOM: NavItem[] = [
-  { label: "Settings", icon: "settings-outline",   route: "SystemAdminSettings" },
-  { label: "Profile",  icon: "person-outline",     route: "SystemAdminProfile" },
-  { label: "Logout",   icon: "log-out-outline",    route: "Login", danger: true },
+  { label: "Settings", icon: "settings-outline", route: "SystemAdminSettings" },
+  { label: "Profile",  icon: "person-outline",   route: "SystemAdminProfile" },
+  { label: "Logout",   icon: "log-out-outline",  route: "Login", danger: true },
+];
+
+// ── Corporate Admin ───────────────────────────────────────────────────────────
+
+export const CORPORATE_NAV_ITEMS: NavItem[] = [
+  { label: "Home",              icon: "home-outline",             route: "Home" },
+  { label: "Panel",             icon: "grid-outline",             route: "Panel" },
+  { label: "Sub-Admin",         icon: "people-outline",           route: "SubAdminDashboard", hasChildren: true },
+  { label: "Add Sub-Admin",     icon: "person-add-outline",       route: "AddSubAdmin" },
+  { label: "Insurance",         icon: "shield-checkmark-outline", route: "CorporateInsurance" },
+  { label: "Cover Letter",      icon: "document-text-outline",    route: "CoverLetters" },
+  { label: "Reports",           icon: "bar-chart-outline",        route: "CorporateReports", hasChildren: true },
+  { label: "API Settings",      icon: "code-slash-outline",       route: "ApiSettings" },
+];
+
+export const CORPORATE_NAV_BOTTOM: NavItem[] = [
+  { label: "Settings", icon: "settings-outline", route: "Settings" },
+  { label: "Profile",  icon: "person-outline",   route: "CorporateProfile" },
+  { label: "Logout",   icon: "log-out-outline",  route: "Login", danger: true },
 ];

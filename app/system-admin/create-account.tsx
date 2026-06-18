@@ -1,22 +1,19 @@
 // app/system-admin/create-account.tsx
+import AsyncStorage from "@react-native-async-storage/async-storage";
 import Ionicons from "react-native-vector-icons/Ionicons";
 
-import AsyncStorage from "@react-native-async-storage/async-storage";
-
-import { useNavigation } from "@react-navigation/native";
-import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import React, { useMemo, useState } from "react";
 import {
-    ActivityIndicator,
-    Alert,
-    Modal,
-    Platform,
-    ScrollView,
-    StyleSheet,
-    Text,
-    TextInput,
-    TouchableOpacity,
-    View,
+  ActivityIndicator,
+  Alert,
+  Modal,
+  Platform,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  View,
 } from "react-native";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import { useLang } from "../../context/LangContext";
@@ -24,6 +21,15 @@ import type { RootStackParamList } from "../../navigation/types";
 
 const NETWORKS = ["Jazz", "Zong", "Telenor", "Ufone", "Warid"];
 const API_BASE = "http://68.178.167.169/fdh";
+
+const ADMIN_ROLES = [
+  "System Admin",
+  "FDH Admin",
+  "Hospital Admin",
+  "Lab Admin",
+  "Pharmacy Admin",
+  "Hospital Group Admin",
+];
 
 const COUNTRIES = [
   "Afghanistan", "Albania", "Algeria", "Andorra", "Angola", "Antigua and Barbuda", "Argentina",
@@ -80,9 +86,6 @@ const splitName = (fullName: string) => {
   return { firstName, lastName };
 };
 
-const deriveUserName = (email: string) =>
-  email.trim().split("@")[0].toLowerCase().replace(/[^a-z0-9._]/g, "");
-
 export default function CreateAccountScreen() {
   type NavProp = NativeStackNavigationProp<RootStackParamList>;
   const navigation = useNavigation<NavProp>();
@@ -90,6 +93,18 @@ export default function CreateAccountScreen() {
   const isDark = theme === "dark";
   const s = styles(colors, isDark);
 
+  // Role selector state
+  const [selectedRole, setSelectedRole]   = useState("");
+  const [roleDropOpen, setRoleDropOpen]   = useState(false);
+
+  // Group Details modal state (for Hospital Group Admin)
+  const [groupModalOpen, setGroupModalOpen]   = useState(false);
+  const [groupName, setGroupName]             = useState("");
+  const [groupInfo, setGroupInfo]             = useState("");
+  const [groupRemarks, setGroupRemarks]       = useState("");
+  const [groupSaved, setGroupSaved]           = useState(false);
+
+  // Form fields
   const [fullName, setFullName]               = useState("");
   const [email, setEmail]                     = useState("");
   const [dob, setDob]                         = useState("");
@@ -118,7 +133,39 @@ export default function CreateAccountScreen() {
     setFdhIdValue(text.replace(/\D/g, "").slice(0, 13));
   };
 
+  const handleRoleSelect = (role: string) => {
+    setSelectedRole(role);
+    setRoleDropOpen(false);
+    if (role === "Hospital Group Admin") {
+      setGroupSaved(false);
+      setGroupName("");
+      setGroupInfo("");
+      setGroupRemarks("");
+      setGroupModalOpen(true);
+    }
+  };
+
+  const handleGroupSave = () => {
+    if (!groupName.trim()) {
+      Alert.alert("Validation Error", "Group Name is required.");
+      return;
+    }
+    setGroupSaved(true);
+    setGroupModalOpen(false);
+  };
+
+  const handleGroupCancel = () => {
+    setGroupModalOpen(false);
+    if (!groupSaved) {
+      setSelectedRole("");
+      setGroupName("");
+      setGroupInfo("");
+      setGroupRemarks("");
+    }
+  };
+
   const validate = () => {
+    if (!selectedRole)       return "Please select an admin role.";
     if (!fullName.trim())    return "Full Name is required.";
     if (!email.trim())       return "Email is required.";
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return "Please enter a valid email address.";
@@ -137,6 +184,8 @@ export default function CreateAccountScreen() {
       return "CNIC must be exactly 13 digits.";
     if (fdhIdType === "Passport" && !passportLocation.trim())
       return "Passport issuing country is required.";
+    if (selectedRole === "Hospital Group Admin" && !groupSaved)
+      return "Please complete Group Details before registering.";
     return null;
   };
 
@@ -172,6 +221,7 @@ export default function CreateAccountScreen() {
 
       const payload: Record<string, any> = {
         firstName, lastName, userName, gender,
+        role:          selectedRole,
         phoneNumber:   phone.trim(),
         email:         email.trim().toLowerCase(),
         password, dateOfBirth: formattedDate, mobileAlias,
@@ -180,6 +230,9 @@ export default function CreateAccountScreen() {
         ...(fdhIdType === "CNIC"
           ? { cnic: fdhIdValue.trim() }
           : { passportNumber: fdhIdValue.trim(), country: passportLocation }),
+        ...(selectedRole === "Hospital Group Admin"
+          ? { groupName: groupName.trim(), groupInfo: groupInfo.trim(), groupRemarks: groupRemarks.trim() }
+          : {}),
       };
 
       const res     = await fetch(`${API_BASE}/api/v1/SystemAdmin/Register`, {
@@ -200,7 +253,7 @@ export default function CreateAccountScreen() {
         throw new Error(msg);
       }
 
-      Alert.alert("Success", "System Admin account created successfully!", [
+      Alert.alert("Success", "Account created successfully!", [
         { text: "OK", onPress: () => navigation.goBack() },
       ]);
     } catch (e: any) {
@@ -214,14 +267,14 @@ export default function CreateAccountScreen() {
     <SafeAreaProvider>
       <SafeAreaView style={s.safeArea}>
 
-        {/* ══ HEADER with back arrow + title + description ══ */}
+        {/* ── HEADER ── */}
         <View style={s.header}>
           <TouchableOpacity onPress={() => navigation.goBack()} style={s.backBox}>
             <Ionicons name="arrow-back" size={18} color={colors.primary} />
           </TouchableOpacity>
           <View style={{ flex: 1 }}>
-            <Text style={s.headerTitle}>Create System Admin Account</Text>
-            <Text style={s.headerSub}>Register a new system administrator</Text>
+            <Text style={s.headerTitle}>Create Admin Account</Text>
+            <Text style={s.headerSub}>Register a new administrator</Text>
           </View>
         </View>
 
@@ -230,7 +283,72 @@ export default function CreateAccountScreen() {
           showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
         >
-          {/* Full Name */}
+
+          {/* ── ROLE SELECTOR ── */}
+          <View style={[s.fieldFull, { zIndex: 1000 }]}>
+            <Text style={s.label}>Admin Role <Text style={s.req}>*</Text></Text>
+            <TouchableOpacity
+              style={[s.input, s.dropdown]}
+              onPress={() => setRoleDropOpen(v => !v)}
+              activeOpacity={0.8}
+            >
+              <Text style={[s.dropText, !selectedRole && s.dropPh]} numberOfLines={1}>
+                {selectedRole || "Select Admin Role"}
+              </Text>
+              <Ionicons
+                name={roleDropOpen ? "chevron-up" : "chevron-down"}
+                size={16}
+                color={isDark ? "#64748B" : "#9CA3AF"}
+              />
+            </TouchableOpacity>
+            {roleDropOpen && (
+              <View style={s.dropList}>
+                {ADMIN_ROLES.map(role => (
+                  <TouchableOpacity
+                    key={role}
+                    style={[s.dropItem, selectedRole === role && s.dropItemActive]}
+                    onPress={() => handleRoleSelect(role)}
+                  >
+                    <Text style={[s.dropItemText, selectedRole === role && s.dropItemTextActive]}>
+                      {role}
+                    </Text>
+                    {selectedRole === role && (
+                      <Ionicons name="checkmark" size={16} color={colors.primary ?? "#2563EB"} />
+                    )}
+                  </TouchableOpacity>
+                ))}
+              </View>
+            )}
+
+            {/* Group saved badge */}
+            {selectedRole === "Hospital Group Admin" && groupSaved && (
+              <TouchableOpacity
+                style={s.groupBadge}
+                onPress={() => setGroupModalOpen(true)}
+                activeOpacity={0.8}
+              >
+                <Ionicons name="people-outline" size={14} color={colors.primary ?? "#2563EB"} />
+                <Text style={s.groupBadgeText} numberOfLines={1}>
+                  Group: {groupName}
+                </Text>
+                <Ionicons name="pencil-outline" size={13} color={colors.primary ?? "#2563EB"} />
+              </TouchableOpacity>
+            )}
+
+            {/* Prompt to fill group details if not saved */}
+            {selectedRole === "Hospital Group Admin" && !groupSaved && (
+              <TouchableOpacity
+                style={s.groupPrompt}
+                onPress={() => setGroupModalOpen(true)}
+                activeOpacity={0.8}
+              >
+                <Ionicons name="alert-circle-outline" size={14} color="#EF4444" />
+                <Text style={s.groupPromptText}>Tap to fill in Group Details</Text>
+              </TouchableOpacity>
+            )}
+          </View>
+
+          {/* ── FULL NAME ── */}
           <View style={s.fieldFull}>
             <Text style={s.label}>Full Name <Text style={s.req}>*</Text></Text>
             <TextInput
@@ -242,7 +360,7 @@ export default function CreateAccountScreen() {
             />
           </View>
 
-          {/* Email | Date of Birth */}
+          {/* ── EMAIL | DOB ── */}
           <View style={s.row}>
             <View style={s.half}>
               <Text style={s.label}>Email <Text style={s.req}>*</Text></Text>
@@ -270,7 +388,7 @@ export default function CreateAccountScreen() {
             </View>
           </View>
 
-          {/* Password | Confirm Password */}
+          {/* ── PASSWORD | CONFIRM PASSWORD ── */}
           <View style={s.row}>
             <View style={s.half}>
               <Text style={s.label}>Password <Text style={s.req}>*</Text></Text>
@@ -284,7 +402,11 @@ export default function CreateAccountScreen() {
                   placeholderTextColor={isDark ? "#475569" : "#9CA3AF"}
                 />
                 <TouchableOpacity style={s.eyeBtn} onPress={() => setShowPassword(v => !v)}>
-                  <Ionicons name={showPassword ? "eye-off-outline" : "eye-outline"} size={18} color={isDark ? "#64748B" : "#9CA3AF"} />
+                  <Ionicons
+                    name={showPassword ? "eye-off-outline" : "eye-outline"}
+                    size={18}
+                    color={isDark ? "#64748B" : "#9CA3AF"}
+                  />
                 </TouchableOpacity>
               </View>
             </View>
@@ -300,13 +422,17 @@ export default function CreateAccountScreen() {
                   placeholderTextColor={isDark ? "#475569" : "#9CA3AF"}
                 />
                 <TouchableOpacity style={s.eyeBtn} onPress={() => setShowConfirmPassword(v => !v)}>
-                  <Ionicons name={showConfirmPassword ? "eye-off-outline" : "eye-outline"} size={18} color={isDark ? "#64748B" : "#9CA3AF"} />
+                  <Ionicons
+                    name={showConfirmPassword ? "eye-off-outline" : "eye-outline"}
+                    size={18}
+                    color={isDark ? "#64748B" : "#9CA3AF"}
+                  />
                 </TouchableOpacity>
               </View>
             </View>
           </View>
 
-          {/* Network | Phone */}
+          {/* ── NETWORK | PHONE ── */}
           <View style={s.row}>
             <View style={[s.half, { zIndex: 999 }]}>
               <Text style={s.label}>Network <Text style={s.req}>*</Text></Text>
@@ -318,7 +444,11 @@ export default function CreateAccountScreen() {
                 <Text style={[s.dropText, !network && s.dropPh]} numberOfLines={1}>
                   {network || "Select Network"}
                 </Text>
-                <Ionicons name={networkOpen ? "chevron-up" : "chevron-down"} size={16} color={isDark ? "#64748B" : "#9CA3AF"} />
+                <Ionicons
+                  name={networkOpen ? "chevron-up" : "chevron-down"}
+                  size={16}
+                  color={isDark ? "#64748B" : "#9CA3AF"}
+                />
               </TouchableOpacity>
               {networkOpen && (
                 <View style={s.dropList}>
@@ -347,7 +477,7 @@ export default function CreateAccountScreen() {
             </View>
           </View>
 
-          {/* Address */}
+          {/* ── ADDRESS ── */}
           <View style={s.fieldFull}>
             <Text style={s.label}>Address <Text style={s.req}>*</Text></Text>
             <TextInput
@@ -359,7 +489,7 @@ export default function CreateAccountScreen() {
             />
           </View>
 
-          {/* FDH ID */}
+          {/* ── FDH ID ── */}
           <View style={s.fieldFull}>
             <Text style={s.label}>FDH ID <Text style={s.req}>*</Text></Text>
             <Text style={s.fdhNote}>
@@ -410,7 +540,6 @@ export default function CreateAccountScreen() {
                   </Text>
                   <Ionicons name="chevron-down" size={16} color={isDark ? "#64748B" : "#9CA3AF"} />
                 </TouchableOpacity>
-
                 <Text style={[s.subLabel, { marginTop: 12 }]}>
                   Passport Number <Text style={s.req}>*</Text>
                 </Text>
@@ -426,7 +555,7 @@ export default function CreateAccountScreen() {
             )}
           </View>
 
-          {/* Register Button */}
+          {/* ── REGISTER BUTTON ── */}
           <TouchableOpacity
             style={[s.registerBtn, loading && s.registerBtnDisabled]}
             onPress={handleRegister}
@@ -440,7 +569,97 @@ export default function CreateAccountScreen() {
           </TouchableOpacity>
         </ScrollView>
 
-        {/* Country Picker Modal */}
+        {/* ══════════════════════════════════════════
+            GROUP DETAILS MODAL (Hospital Group Admin)
+        ══════════════════════════════════════════ */}
+        <Modal
+          visible={groupModalOpen}
+          transparent
+          animationType="fade"
+          onRequestClose={handleGroupCancel}
+        >
+          <View style={s.overlay}>
+            <View style={s.groupSheet}>
+
+              {/* Modal Header */}
+              <View style={s.groupSheetHeader}>
+                <Text style={s.groupSheetTitle}>Group Details</Text>
+                <TouchableOpacity onPress={handleGroupCancel} style={s.groupCloseBtn}>
+                  <Ionicons name="close" size={20} color={isDark ? "#94A3B8" : "#6B7280"} />
+                </TouchableOpacity>
+              </View>
+
+              <ScrollView
+                contentContainerStyle={s.groupSheetBody}
+                keyboardShouldPersistTaps="handled"
+                showsVerticalScrollIndicator={false}
+              >
+                {/* Group Name */}
+                <View style={s.groupField}>
+                  <Text style={s.groupLabel}>
+                    Group Name <Text style={s.req}>*</Text>
+                  </Text>
+                  <TextInput
+                    style={s.groupInput}
+                    value={groupName}
+                    onChangeText={setGroupName}
+                    placeholder="Group name"
+                    placeholderTextColor={isDark ? "#475569" : "#9CA3AF"}
+                  />
+                </View>
+
+                {/* Info */}
+                <View style={s.groupField}>
+                  <Text style={s.groupLabel}>Info</Text>
+                  <TextInput
+                    style={s.groupInput}
+                    value={groupInfo}
+                    onChangeText={setGroupInfo}
+                    placeholder="Brief description"
+                    placeholderTextColor={isDark ? "#475569" : "#9CA3AF"}
+                  />
+                </View>
+
+                {/* Remarks */}
+                <View style={s.groupField}>
+                  <Text style={s.groupLabel}>Remarks</Text>
+                  <TextInput
+                    style={[s.groupInput, s.groupTextarea]}
+                    value={groupRemarks}
+                    onChangeText={setGroupRemarks}
+                    placeholder="Additional remarks…"
+                    placeholderTextColor={isDark ? "#475569" : "#9CA3AF"}
+                    multiline
+                    numberOfLines={4}
+                    textAlignVertical="top"
+                  />
+                </View>
+
+                {/* Action Buttons */}
+                <View style={s.groupActions}>
+                  <TouchableOpacity
+                    style={s.groupCancelBtn}
+                    onPress={handleGroupCancel}
+                    activeOpacity={0.8}
+                  >
+                    <Text style={s.groupCancelText}>Cancel</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    style={s.groupSaveBtn}
+                    onPress={handleGroupSave}
+                    activeOpacity={0.85}
+                  >
+                    <Text style={s.groupSaveText}>Save & Continue</Text>
+                  </TouchableOpacity>
+                </View>
+              </ScrollView>
+            </View>
+          </View>
+        </Modal>
+
+        {/* ══════════════════════════════════════════
+            COUNTRY PICKER MODAL
+        ══════════════════════════════════════════ */}
         <Modal
           visible={countryModalOpen}
           transparent
@@ -501,25 +720,25 @@ export default function CreateAccountScreen() {
             </View>
           </View>
         </Modal>
+
       </SafeAreaView>
     </SafeAreaProvider>
   );
 }
 
 function styles(colors: any, isDark: boolean) {
-  const BORDER   = isDark ? "#1E293B" : "#D1D5DB";
-  const TEXT     = colors.text       ?? (isDark ? "#F1F5F9" : "#111827");
-  const BG       = colors.background ?? (isDark ? "#0D1117" : "#FFFFFF");
-  const SURFACE  = isDark ? "#111827" : "#FFFFFF";
-  const INPUT_BG = isDark ? "#1E293B" : "#FFFFFF";
-  const PRIMARY  = colors.primary    ?? "#2563EB";
-  const MUTED    = colors.textMuted  ?? (isDark ? "#64748B" : "#9CA3AF");
-  const SHEET_BG = isDark ? "#0F172A" : "#FFFFFF";
+  const BORDER    = isDark ? "#1E293B" : "#D1D5DB";
+  const TEXT      = colors.text       ?? (isDark ? "#F1F5F9" : "#111827");
+  const BG        = colors.background ?? (isDark ? "#0D1117" : "#FFFFFF");
+  const SURFACE   = isDark ? "#111827" : "#FFFFFF";
+  const INPUT_BG  = isDark ? "#1E293B" : "#FFFFFF";
+  const PRIMARY   = colors.primary    ?? "#2563EB";
+  const MUTED     = colors.textMuted  ?? (isDark ? "#64748B" : "#9CA3AF");
+  const SHEET_BG  = isDark ? "#0F172A" : "#FFFFFF";
 
   return StyleSheet.create({
     safeArea: { flex: 1, backgroundColor: BG },
 
-    // ── UPDATED HEADER (matches hospital-group style) ──
     header: {
       flexDirection: "row", alignItems: "center", gap: 10,
       paddingHorizontal: 14, paddingVertical: 12,
@@ -543,6 +762,7 @@ function styles(colors: any, isDark: boolean) {
     subLabel: { fontSize: 13, fontWeight: "600", color: TEXT, marginBottom: 6 },
     req:      { color: "#EF4444" },
     hint:     { fontSize: 11, color: isDark ? "#64748B" : "#6B7280", marginTop: 4 },
+
     input: {
       borderWidth: 1, borderColor: BORDER, borderRadius: 6,
       paddingHorizontal: 12,
@@ -555,6 +775,7 @@ function styles(colors: any, isDark: boolean) {
       position: "absolute", right: 10,
       top: 0, bottom: 0, justifyContent: "center",
     },
+
     dropdown:          { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
     dropText:          { fontSize: 14, color: TEXT, flex: 1 },
     dropPh:            { color: isDark ? "#475569" : "#6B7280" },
@@ -566,10 +787,37 @@ function styles(colors: any, isDark: boolean) {
       shadowOpacity: 0.1, shadowRadius: 6, elevation: 8,
       zIndex: 999,
     },
-    dropItem:           { paddingHorizontal: 14, paddingVertical: 11, borderBottomWidth: 1, borderBottomColor: isDark ? "#1E293B" : "#F3F4F6" },
+    dropItem: {
+      flexDirection: "row", alignItems: "center", justifyContent: "space-between",
+      paddingHorizontal: 14, paddingVertical: 11,
+      borderBottomWidth: 1, borderBottomColor: isDark ? "#1E293B" : "#F3F4F6",
+    },
     dropItemActive:     { backgroundColor: PRIMARY + "15" },
     dropItemText:       { fontSize: 14, color: TEXT },
     dropItemTextActive: { color: PRIMARY, fontWeight: "700" },
+
+    // Group badge (shown after group is saved)
+    groupBadge: {
+      flexDirection: "row", alignItems: "center", gap: 6,
+      marginTop: 8, paddingHorizontal: 12, paddingVertical: 8,
+      borderRadius: 6, borderWidth: 1,
+      borderColor: PRIMARY + "40",
+      backgroundColor: PRIMARY + "10",
+    },
+    groupBadgeText: {
+      flex: 1, fontSize: 13, fontWeight: "600", color: PRIMARY,
+    },
+
+    // Group prompt (shown when not yet saved)
+    groupPrompt: {
+      flexDirection: "row", alignItems: "center", gap: 6,
+      marginTop: 8, paddingHorizontal: 12, paddingVertical: 8,
+      borderRadius: 6, borderWidth: 1,
+      borderColor: "#EF444440",
+      backgroundColor: "#EF444410",
+    },
+    groupPromptText: { fontSize: 12, color: "#EF4444", fontWeight: "500" },
+
     fdhNote: { fontSize: 12, color: "#EF4444", marginBottom: 10, lineHeight: 18 },
     fdhBold: { fontWeight: "700" },
     radioRow: { flexDirection: "row", gap: 24, marginBottom: 2 },
@@ -582,14 +830,74 @@ function styles(colors: any, isDark: boolean) {
     radioOuterSel: { borderColor: PRIMARY },
     radioInner:    { width: 8, height: 8, borderRadius: 4, backgroundColor: PRIMARY },
     radioLabel:    { fontSize: 14, color: TEXT },
+
     registerBtn: {
       marginTop: 8, backgroundColor: PRIMARY,
       borderRadius: 6, paddingVertical: 16, alignItems: "center",
     },
     registerBtnDisabled: { opacity: 0.7 },
     registerBtnText:     { color: "#fff", fontSize: 16, fontWeight: "700" },
-    overlay: { flex: 1, backgroundColor: "rgba(0,0,0,0.45)", justifyContent: "flex-end" },
+
+    // ── Overlay shared by both modals ──
+    overlay: {
+      flex: 1, backgroundColor: "rgba(0,0,0,0.45)",
+      justifyContent: "center", alignItems: "center",
+      padding: 20,
+    },
+
+    // ── Group Details modal (centred card) ──
+    groupSheet: {
+      width: "100%", maxWidth: 420,
+      backgroundColor: SHEET_BG,
+      borderRadius: 16,
+      maxHeight: "88%",
+      shadowColor: "#000", shadowOffset: { width: 0, height: 8 },
+      shadowOpacity: 0.18, shadowRadius: 24, elevation: 24,
+    },
+    groupSheetHeader: {
+      flexDirection: "row", alignItems: "center", justifyContent: "space-between",
+      paddingHorizontal: 18, paddingTop: 18, paddingBottom: 14,
+      borderBottomWidth: 1, borderBottomColor: isDark ? "#1E293B" : "#E5E7EB",
+    },
+    groupSheetTitle: { fontSize: 16, fontWeight: "800", color: TEXT },
+    groupCloseBtn: {
+      width: 30, height: 30, borderRadius: 15,
+      backgroundColor: isDark ? "#1E293B" : "#F3F4F6",
+      alignItems: "center", justifyContent: "center",
+    },
+    groupSheetBody: { padding: 18, paddingBottom: 24 },
+    groupField:     { marginBottom: 16 },
+    groupLabel:     { fontSize: 13, fontWeight: "600", color: TEXT, marginBottom: 6 },
+    groupInput: {
+      borderWidth: 1, borderColor: BORDER, borderRadius: 8,
+      paddingHorizontal: 12,
+      paddingVertical: Platform.OS === "android" ? 10 : 13,
+      fontSize: 14, color: TEXT, backgroundColor: INPUT_BG,
+    },
+    groupTextarea: {
+      minHeight: 90,
+      paddingTop: 12,
+    },
+    groupActions: {
+      flexDirection: "row", gap: 12, marginTop: 4,
+    },
+    groupCancelBtn: {
+      flex: 1, borderRadius: 8,
+      borderWidth: 1, borderColor: "#EF4444" + "60",
+      backgroundColor: "#EF444410",
+      paddingVertical: 13, alignItems: "center",
+    },
+    groupCancelText: { fontSize: 14, fontWeight: "700", color: "#EF4444" },
+    groupSaveBtn: {
+      flex: 1, borderRadius: 8,
+      backgroundColor: PRIMARY,
+      paddingVertical: 13, alignItems: "center",
+    },
+    groupSaveText: { fontSize: 14, fontWeight: "700", color: "#fff" },
+
+    // ── Country picker modal (bottom sheet) ──
     sheet: {
+      position: "absolute", bottom: 0, left: 0, right: 0,
       backgroundColor: SHEET_BG,
       borderTopLeftRadius: 20, borderTopRightRadius: 20,
       maxHeight: "82%",

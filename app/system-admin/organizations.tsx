@@ -74,14 +74,13 @@ const NAV_BOTTOM = [
   { label: "Logout",   icon: "log-out-outline",     route: "/logout", danger: true },
 ];
 
-const FILTER_OPTIONS   = ["All", "Corporate", "Hospital", "Clinic", "Other"] as const;
+const FILTER_OPTIONS   = ["All", "Corporate", "Hospital", "Other"] as const;
 const PER_PAGE_OPTIONS = [10, 25, 50];
 const API_BASE         = "http://68.178.167.169/fdh";
 
 const TYPE_ICON: Record<string, string> = {
   corporate: "briefcase-outline",
   hospital:  "medkit-outline",
-  clinic:    "medical-outline",
   other:     "business-outline",
 };
 const getTypeIcon = (type: string) =>

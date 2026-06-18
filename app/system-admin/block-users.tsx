@@ -39,8 +39,6 @@ const readErr = async (res: Response) => {
   } catch { return `HTTP ${res.status}`; }
 };
 
-// ── Extraction helpers ────────────────────────────────────────────────────────
-
 const extractList = (json: any): any[] => {
   if (Array.isArray(json?.data?.items))   return json.data.items;
   if (Array.isArray(json?.data?.users))   return json.data.users;
@@ -70,8 +68,6 @@ const extractTotal = (json: any, fallback: number): number =>
   json?.count             ?? json?.Count             ??
   fallback;
 
-// ── Deduplicate users — API returns one row per role per user ─────────────────
-// Keep one record per userId. If any row for that user is blocked, mark as blocked.
 const deduplicateUsers = (users: UserRecord[]): UserRecord[] => {
   const map = new Map<string, UserRecord>();
   for (const u of users) {
@@ -81,8 +77,6 @@ const deduplicateUsers = (users: UserRecord[]): UserRecord[] => {
     if (!existing) {
       map.set(key, u);
     } else {
-      // Prefer the blocked state if ANY role row says blocked
-      // Also prefer the row with the more specific role (non-Patient)
       map.set(key, {
         ...existing,
         isBlocked: existing.isBlocked || u.isBlocked,
@@ -93,25 +87,17 @@ const deduplicateUsers = (users: UserRecord[]): UserRecord[] => {
   return Array.from(map.values());
 };
 
-// Build display name from whatever fields the API returns
 const buildName = (u: any): string => {
-  // 1. Explicit full-name fields
   const full =
     u.fullName    ?? u.FullName    ??
     u.full_name   ?? u.name       ?? u.Name ?? "";
   if (full.trim()) return full.trim();
-
-  // 2. First + Last concatenation
   const first = u.firstName ?? u.FirstName ?? u.first_name ?? "";
   const last  = u.lastName  ?? u.LastName  ?? u.last_name  ?? "";
   const joined = [first, last].filter(Boolean).join(" ").trim();
   if (joined) return joined;
-
-  // 3. Display name / username fallbacks
   return u.displayName ?? u.DisplayName ?? u.userName ?? u.UserName ?? u.username ?? u.fdhId ?? u.FdhId ?? "—";
 };
-
-// ── Types ─────────────────────────────────────────────────────────────────────
 
 interface UserRecord {
   userId: string;
@@ -124,11 +110,7 @@ interface UserRecord {
 }
 
 const PER_PAGE_OPTIONS = [10, 20, 50];
-
-// ── Type alias outside component to avoid hook-call miscount ─────────────────
 type NavProp = NativeStackNavigationProp<RootStackParamList>;
-
-// ── Component ─────────────────────────────────────────────────────────────────
 
 export default function BlockUsersScreen() {
   const navigation = useNavigation<NavProp>();
@@ -149,14 +131,16 @@ export default function BlockUsersScreen() {
   const [perPage,        setPerPage]        = useState(20);
   const [totalCount,     setTotalCount]     = useState(0);
   const [showPPicker,    setShowPPicker]    = useState(false);
-  const [syncLoading,    setSyncLoading]    = useState(false);
   const [confirmOpen,    setConfirmOpen]    = useState(false);
   const [confirmTarget,  setConfirmTarget]  = useState<UserRecord | null>(null);
   const [confirmLoading, setConfirmLoading] = useState(false);
-  // Tracks whether the API truly paginates server-side or returns everything at once
   const [clientPaging,   setClientPaging]   = useState(false);
-  const allUsersRef = useRef<UserRecord[]>([]);
-  const listRef     = useRef<FlatList>(null);
+  const allUsersRef   = useRef<UserRecord[]>([]);
+  const listRef       = useRef<FlatList>(null);
+  // ── FIX: track whether a search/perPage reset is pending ──────────────────
+  // Without this, the fetch useEffect's clientPaging guard fires before the
+  // reset effect has cleared allUsersRef, causing the search to be ignored.
+  const resetPendingRef = useRef(false);
 
   const mapUser = (u: any): UserRecord => ({
     userId:    String(u.userId   ?? u.id       ?? u.Id       ?? ""),
@@ -175,7 +159,6 @@ export default function BlockUsersScreen() {
       let json: any;
 
       if (search.trim()) {
-        // ── Search endpoint ──
         const params = new URLSearchParams({
           search:        search.trim(),
           page:          String(page),
@@ -190,14 +173,13 @@ export default function BlockUsersScreen() {
         if (!res.ok) throw new Error(await readErr(res));
         json = await res.json();
       } else {
-        // ── List endpoint — send every pagination field name variant ──
         const res = await fetch(`${API_BASE}/api/v1/SystemAdmin/GetAllUsers`, {
           method: "POST",
           headers: await authHeaders(),
           body: JSON.stringify({
             page,
             pageNumber:     page,
-            pageIndex:      page - 1,   // some APIs are 0-based
+            pageIndex:      page - 1,
             pageSize:       perPage,
             recordsPerPage: perPage,
             limit:          perPage,
@@ -209,7 +191,6 @@ export default function BlockUsersScreen() {
         json = await res.json();
       }
 
-      // Debug — remove when pagination is confirmed working
       if (__DEV__) {
         console.log(`[BlockUsers] page=${page} perPage=${perPage}`);
         console.log("[BlockUsers] response (first 600 chars):", JSON.stringify(json).slice(0, 600));
@@ -217,17 +198,12 @@ export default function BlockUsersScreen() {
 
       const raw     = extractList(json);
       const total   = extractTotal(json, raw.length);
-      // Deduplicate first — API returns one row per role per user
       const mapped  = deduplicateUsers(raw.map(mapUser));
-      // After dedup, total count may differ from raw length — recompute
       const dedupedTotal = (total > raw.length / 2 && total <= raw.length)
-        ? Math.ceil(total / 2)   // API total counts duplicates too — halve it
+        ? Math.ceil(total / 2)
         : mapped.length > perPage ? mapped.length : total;
 
-      // ── Detect if the API is NOT paginating server-side ──
-      // Heuristic: if the API returned more items than one page's worth, it returned everything at once.
       if (mapped.length > perPage || (dedupedTotal > 0 && mapped.length >= dedupedTotal)) {
-        // Client-side paging mode
         setClientPaging(true);
         allUsersRef.current = mapped;
         setTotalCount(mapped.length);
@@ -243,7 +219,6 @@ export default function BlockUsersScreen() {
     } finally { setLoading(false); }
   }, [search, page, perPage]);
 
-  // When in client-paging mode, a page change doesn't need a new network call
   const handlePageChange = useCallback((newPage: number) => {
     setPage(newPage);
     if (clientPaging) {
@@ -253,22 +228,30 @@ export default function BlockUsersScreen() {
     }
   }, [clientPaging, perPage]);
 
+  // ── FIX: Reset effect — mark reset as pending, clear cached data ──────────
+  // Runs when search or perPage changes. Sets resetPendingRef so the fetch
+  // effect below knows to ignore the clientPaging guard this cycle.
   useEffect(() => {
-    // If client paging, only refetch on search/perPage change (page changes are handled in handlePageChange)
+    resetPendingRef.current = true;
+    allUsersRef.current = [];
+    setClientPaging(false);
+    setPage(1);
+  }, [search, perPage]);
+
+  // ── FIX: Fetch effect — always fetch after a reset, otherwise respect guard ─
+  useEffect(() => {
+    if (resetPendingRef.current) {
+      // A search/perPage change just happened — always fetch regardless of clientPaging
+      resetPendingRef.current = false;
+      fetchUsers();
+      return;
+    }
+    // Normal page change: skip network if we already have all data client-side
     if (clientPaging && allUsersRef.current.length > 0) return;
     fetchUsers();
   }, [fetchUsers]);
 
-  // Always re-fetch when search or perPage changes
-  useEffect(() => {
-    setPage(1);
-    allUsersRef.current = [];
-    setClientPaging(false);
-  }, [search, perPage]);
-
   const totalPages = Math.max(1, Math.ceil(totalCount / perPage));
-
-  // ── Block / Unblock ──────────────────────────────────────────────────────────
 
   const handleToggleBlock = async () => {
     if (!confirmTarget) return;
@@ -284,7 +267,6 @@ export default function BlockUsersScreen() {
       if (!res.ok) throw new Error(await readErr(res));
       setConfirmOpen(false);
       setConfirmTarget(null);
-      // Reset and re-fetch from scratch
       allUsersRef.current = [];
       setClientPaging(false);
       fetchUsers();
@@ -292,8 +274,6 @@ export default function BlockUsersScreen() {
       Alert.alert("Error", e?.message ?? "Action failed");
     } finally { setConfirmLoading(false); }
   };
-
-  // ── Pagination helpers ───────────────────────────────────────────────────────
 
   const pageNums = () => {
     const nums: number[] = [];
@@ -303,25 +283,18 @@ export default function BlockUsersScreen() {
     return nums;
   };
 
-  // ── Row ──────────────────────────────────────────────────────────────────────
-
   const renderRow = ({ item: r, index: idx }: { item: UserRecord; index: number }) => {
     const rowNum = (page - 1) * perPage + idx + 1;
     return (
       <View style={[s.row, idx % 2 === 0 ? s.rowEven : s.rowOdd]}>
-        {/* # */}
         <View style={s.colNum}>
           <Text style={[s.numTxt, { color: MUTED }]}>{rowNum}</Text>
         </View>
-
-        {/* Name + FDH ID + email stacked */}
         <View style={s.colMain}>
           <Text style={[s.nameText, { color: TEXT }]} numberOfLines={1}>{r.name}</Text>
           <Text style={[s.subText,  { color: MUTED }]} numberOfLines={1}>{r.fdhId}</Text>
           <Text style={[s.subText,  { color: MUTED }]} numberOfLines={1}>{r.email}</Text>
         </View>
-
-        {/* Role badge */}
         <View style={s.colRole}>
           <View style={[s.rolePill,
             r.role === "Patient"          ? { backgroundColor: isDark ? "#1E3A5F" : "#EFF6FF" } :
@@ -335,8 +308,6 @@ export default function BlockUsersScreen() {
             ]} numberOfLines={1}>{r.role}</Text>
           </View>
         </View>
-
-        {/* Action */}
         <View style={s.colAction}>
           <TouchableOpacity
             style={[s.actionBtn, r.isBlocked ? s.unblockBtn : s.blockBtn]}
@@ -354,8 +325,6 @@ export default function BlockUsersScreen() {
     );
   };
 
-  // ── Table Header ─────────────────────────────────────────────────────────────
-
   const TableHeader = () => (
     <View style={[s.tableHead, { backgroundColor: isDark ? "#0F172A" : "#F8FAFC", borderBottomColor: BORDER }]}>
       <View style={s.colNum}><Text style={[s.headTxt, { color: MUTED }]}>#</Text></View>
@@ -365,15 +334,12 @@ export default function BlockUsersScreen() {
     </View>
   );
 
-  // ── Pagination ───────────────────────────────────────────────────────────────
-
   const Pagination = () => (
     <View style={[s.footer, { backgroundColor: CARD, borderTopColor: BORDER }]}>
       <Text style={[s.footCount, { color: MUTED }]}>
         Showing {Math.min((page - 1) * perPage + 1, totalCount)}–{Math.min(page * perPage, totalCount)} of {totalCount} users
       </Text>
       <View style={s.pageRow}>
-        {/* Per-page picker */}
         <View style={{ position: "relative" }}>
           <TouchableOpacity
             style={[s.ppBtn, { borderColor: BORDER, backgroundColor: CARD }]}
@@ -388,7 +354,7 @@ export default function BlockUsersScreen() {
                 <TouchableOpacity
                   key={opt}
                   style={[s.ppOpt, { borderBottomColor: BORDER }, perPage === opt && { backgroundColor: PRI + "15" }]}
-                  onPress={() => { setPerPage(opt); setPage(1); setShowPPicker(false); }}
+                  onPress={() => { setPerPage(opt); setShowPPicker(false); }}
                 >
                   <Text style={[s.ppOptTxt, { color: TEXT }, perPage === opt && { color: PRI, fontWeight: "700" }]}>
                     {opt} / page
@@ -398,8 +364,6 @@ export default function BlockUsersScreen() {
             </View>
           )}
         </View>
-
-        {/* First */}
         <TouchableOpacity
           style={[s.navBtn, { borderColor: BORDER, backgroundColor: CARD }, page === 1 && s.navDis]}
           disabled={page === 1}
@@ -407,8 +371,6 @@ export default function BlockUsersScreen() {
         >
           <Text style={[s.navTxt, { color: TEXT }]}>First</Text>
         </TouchableOpacity>
-
-        {/* Prev */}
         <TouchableOpacity
           style={[s.pgBtn, { borderColor: BORDER, backgroundColor: CARD }, page === 1 && s.navDis]}
           disabled={page === 1}
@@ -416,8 +378,6 @@ export default function BlockUsersScreen() {
         >
           <Ionicons name="chevron-back" size={13} color={MUTED} />
         </TouchableOpacity>
-
-        {/* Page nums */}
         {pageNums().map(pg => (
           <TouchableOpacity
             key={pg}
@@ -432,8 +392,6 @@ export default function BlockUsersScreen() {
             </Text>
           </TouchableOpacity>
         ))}
-
-        {/* Next */}
         <TouchableOpacity
           style={[s.pgBtn, { borderColor: BORDER, backgroundColor: CARD }, page === totalPages && s.navDis]}
           disabled={page === totalPages}
@@ -441,8 +399,6 @@ export default function BlockUsersScreen() {
         >
           <Ionicons name="chevron-forward" size={13} color={MUTED} />
         </TouchableOpacity>
-
-        {/* Last */}
         <TouchableOpacity
           style={[s.navBtn, { borderColor: BORDER, backgroundColor: CARD }, page === totalPages && s.navDis]}
           disabled={page === totalPages}
@@ -454,13 +410,11 @@ export default function BlockUsersScreen() {
     </View>
   );
 
-  // ── Render ───────────────────────────────────────────────────────────────────
-
   return (
     <SafeAreaProvider>
       <SafeAreaView style={[s.safe, { backgroundColor: colors.background ?? (isDark ? "#0D1117" : "#F1F5F9") }]}>
 
-        {/* ── Header ── */}
+        {/* Header */}
         <View style={[s.header, { backgroundColor: CARD, borderBottomColor: BORDER }]}>
           <TouchableOpacity
             style={[s.backBox, { backgroundColor: PRI + "18" }]}
@@ -472,44 +426,29 @@ export default function BlockUsersScreen() {
             <Text style={[s.title, { color: TEXT }]}>Block Users</Text>
             <Text style={[s.subtitle, { color: MUTED }]}>Block or unblock users from the system</Text>
           </View>
-          <TouchableOpacity
-            style={[s.syncBtn, { backgroundColor: PRI }, syncLoading && { opacity: 0.6 }]}
-            onPress={async () => {
-              setSyncLoading(true);
-              allUsersRef.current = [];
-              setClientPaging(false);
-              await fetchUsers();
-              setSyncLoading(false);
-            }}
-            disabled={syncLoading}
-          >
-            {syncLoading
-              ? <ActivityIndicator color="#fff" size="small" />
-              : <><Ionicons name="sync-outline" size={14} color="#fff" /><Text style={s.syncTxt}>Sync</Text></>}
-          </TouchableOpacity>
         </View>
 
-        {/* ── Search bar ── */}
+        {/* Search bar */}
         <View style={[s.searchRow, { backgroundColor: CARD, borderBottomColor: BORDER }]}>
           <View style={[s.searchWrap, { backgroundColor: isDark ? "#0F172A" : "#F8FAFC", borderColor: BORDER }]}>
             <Ionicons name="search-outline" size={15} color={MUTED} />
             <TextInput
               style={[s.searchInput, { color: TEXT }]}
-              placeholder="Search by Name or FDH ID…"
+              placeholder="Search by Name or FDH ID"
               placeholderTextColor={MUTED}
               value={search}
-              onChangeText={v => { setSearch(v); setPage(1); }}
+              onChangeText={setSearch}
               returnKeyType="search"
             />
             {search.length > 0 && (
-              <TouchableOpacity onPress={() => { setSearch(""); setPage(1); }}>
+              <TouchableOpacity onPress={() => setSearch("")}>
                 <Ionicons name="close-circle" size={15} color={MUTED} />
               </TouchableOpacity>
             )}
           </View>
         </View>
 
-        {/* ── Table ── */}
+        {/* Table */}
         <View style={[s.tableWrap, { backgroundColor: CARD, borderColor: BORDER }]}>
           {loading ? (
             <View style={s.centered}>
@@ -557,12 +496,10 @@ export default function BlockUsersScreen() {
           )}
         </View>
 
-        {/* ── Confirm Modal ── */}
+        {/* Confirm Modal */}
         <Modal visible={confirmOpen} transparent animationType="fade" onRequestClose={() => setConfirmOpen(false)}>
           <View style={s.overlay}>
             <View style={[s.mCard, { backgroundColor: CARD }]}>
-
-              {/* Icon row */}
               <View style={s.mTop}>
                 <View style={[s.mIconBox,
                   confirmTarget?.isBlocked
@@ -590,10 +527,7 @@ export default function BlockUsersScreen() {
                   <Ionicons name="close" size={22} color={MUTED} />
                 </TouchableOpacity>
               </View>
-
               <View style={[s.mDivider, { backgroundColor: isDark ? "#1E293B" : "#F1F5F9" }]} />
-
-              {/* User info card */}
               <View style={[s.mUserCard, { backgroundColor: isDark ? "#0F172A" : "#F8FAFC", borderColor: BORDER }]}>
                 <View style={[s.mAvatar, { backgroundColor: PRI + "18" }]}>
                   <Text style={[s.mAvatarTxt, { color: PRI }]}>
@@ -628,14 +562,11 @@ export default function BlockUsersScreen() {
                   </Text>
                 </View>
               </View>
-
               <Text style={[s.mBody, { color: MUTED }]}>
                 {confirmTarget?.isBlocked
                   ? "This user will regain full access to the system and can log in again."
                   : "This user will be blocked and immediately lose access to the system."}
               </Text>
-
-              {/* Buttons */}
               <View style={s.mBtns}>
                 <TouchableOpacity
                   style={[s.mCancelBtn, { borderColor: BORDER, backgroundColor: isDark ? "#1E293B" : "#F1F5F9" }]}
@@ -675,8 +606,6 @@ export default function BlockUsersScreen() {
   );
 }
 
-// ── Styles ────────────────────────────────────────────────────────────────────
-
 function styles(colors: any, isDark: boolean) {
   const PRI    = colors.primary ?? "#2563EB";
   const TEXT   = colors.text    ?? (isDark ? "#F1F5F9" : "#111827");
@@ -686,157 +615,70 @@ function styles(colors: any, isDark: boolean) {
 
   return StyleSheet.create({
     safe: { flex: 1 },
-
-    // Header
-    header: {
-      flexDirection: "row", alignItems: "center", gap: 10,
-      paddingHorizontal: 14, paddingVertical: 12,
-      borderBottomWidth: 1,
-    },
-    backBox: {
-      width: 36, height: 36, borderRadius: 10,
-      alignItems: "center", justifyContent: "center",
-    },
+    header: { flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 14, paddingVertical: 12, borderBottomWidth: 1 },
+    backBox: { width: 36, height: 36, borderRadius: 10, alignItems: "center", justifyContent: "center" },
     title:    { fontSize: 15, fontWeight: "700" },
     subtitle: { fontSize: 11, marginTop: 1 },
-    syncBtn: {
-      flexDirection: "row", alignItems: "center", gap: 5,
-      borderRadius: 8, paddingHorizontal: 14, paddingVertical: 9,
-    },
-    syncTxt: { color: "#fff", fontSize: 12, fontWeight: "700" },
-
-    // Search
-    searchRow: {
-      paddingHorizontal: 14, paddingVertical: 10,
-      borderBottomWidth: 1,
-    },
-    searchWrap: {
-      flexDirection: "row", alignItems: "center", gap: 8,
-      paddingHorizontal: 12, paddingVertical: 10,
-      borderRadius: 10, borderWidth: 1,
-    },
+    searchRow: { paddingHorizontal: 14, paddingVertical: 10, borderBottomWidth: 1 },
+    searchWrap: { flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 12, paddingVertical: 10, borderRadius: 10, borderWidth: 1 },
     searchInput: { flex: 1, fontSize: 13, padding: 0 },
-
-    // Table
-    tableWrap: {
-      flex: 1, marginHorizontal: 14, marginVertical: 12,
-      borderRadius: 14, borderWidth: 1, overflow: "hidden",
-    },
-    tableHead: {
-      flexDirection: "row", alignItems: "center",
-      paddingHorizontal: 12, paddingVertical: 10,
-      borderBottomWidth: 1,
-    },
+    tableWrap: { flex: 1, marginHorizontal: 14, marginVertical: 12, borderRadius: 14, borderWidth: 1, overflow: "hidden" },
+    tableHead: { flexDirection: "row", alignItems: "center", paddingHorizontal: 12, paddingVertical: 10, borderBottomWidth: 1 },
     headTxt: { fontSize: 11, fontWeight: "700", letterSpacing: 0.4, textTransform: "uppercase" },
-
     colNum:    { width: 28 },
     colMain:   { flex: 1, paddingRight: 8 },
     colRole:   { width: 100, alignItems: "flex-start" },
     colAction: { width: 72, alignItems: "flex-end" },
-
     row:     { flexDirection: "row", alignItems: "center", paddingHorizontal: 12, paddingVertical: 11 },
     rowEven: { backgroundColor: isDark ? "#131C2E" : "#FFFFFF" },
     rowOdd:  { backgroundColor: isDark ? "#0F172A" : "#F9FAFB" },
-
     numTxt:   { fontSize: 11, fontWeight: "600" },
     nameText: { fontSize: 13, fontWeight: "700", marginBottom: 2 },
     subText:  { fontSize: 11, lineHeight: 16 },
-
     rolePill: { borderRadius: 5, paddingHorizontal: 7, paddingVertical: 3, alignSelf: "flex-start" },
     roleTxt:  { fontSize: 10, fontWeight: "700" },
-
-    actionBtn: {
-      flexDirection: "row", alignItems: "center", gap: 4,
-      borderRadius: 6, paddingHorizontal: 9, paddingVertical: 6,
-    },
+    actionBtn: { flexDirection: "row", alignItems: "center", gap: 4, borderRadius: 6, paddingHorizontal: 9, paddingVertical: 6 },
     blockBtn:   { backgroundColor: "#EF4444" },
     unblockBtn: { backgroundColor: "#22C55E" },
     actionTxt:  { color: "#fff", fontSize: 11, fontWeight: "700" },
-
-    // Pagination footer
-    footer: {
-      paddingHorizontal: 14, paddingVertical: 12,
-      borderTopWidth: 1, gap: 8,
-    },
+    footer: { paddingHorizontal: 14, paddingVertical: 12, borderTopWidth: 1, gap: 8 },
     footCount:       { fontSize: 11 },
-    clientPagingNote:{ fontSize: 10, fontStyle: "italic" },
     pageRow:         { flexDirection: "row", alignItems: "center", gap: 4, flexWrap: "wrap" },
-    ppBtn: {
-      flexDirection: "row", alignItems: "center", gap: 4,
-      borderWidth: 1, borderRadius: 6,
-      paddingHorizontal: 8, paddingVertical: 6,
-    },
+    ppBtn: { flexDirection: "row", alignItems: "center", gap: 4, borderWidth: 1, borderRadius: 6, paddingHorizontal: 8, paddingVertical: 6 },
     ppTxt:  { fontSize: 11 },
-    ppDrop: {
-      position: "absolute", bottom: 38, left: 0, zIndex: 99,
-      borderWidth: 1, borderRadius: 8, minWidth: 100, overflow: "hidden",
-    },
+    ppDrop: { position: "absolute", bottom: 38, left: 0, zIndex: 99, borderWidth: 1, borderRadius: 8, minWidth: 100, overflow: "hidden" },
     ppOpt:    { paddingHorizontal: 12, paddingVertical: 10, borderBottomWidth: 1 },
     ppOptTxt: { fontSize: 12 },
-    navBtn: {
-      borderRadius: 6, borderWidth: 1,
-      paddingHorizontal: 10, height: 30,
-      alignItems: "center", justifyContent: "center",
-    },
+    navBtn: { borderRadius: 6, borderWidth: 1, paddingHorizontal: 10, height: 30, alignItems: "center", justifyContent: "center" },
     navTxt: { fontSize: 11 },
-    pgBtn: {
-      width: 30, height: 30, borderRadius: 6,
-      borderWidth: 1, alignItems: "center", justifyContent: "center",
-    },
+    pgBtn: { width: 30, height: 30, borderRadius: 6, borderWidth: 1, alignItems: "center", justifyContent: "center" },
     pgTxt:  { fontSize: 12 },
     navDis: { opacity: 0.3 },
-
-    // States
-    centered: {
-      flex: 1, alignItems: "center", justifyContent: "center",
-      gap: 10, padding: 40, minHeight: 200,
-    },
+    centered: { flex: 1, alignItems: "center", justifyContent: "center", gap: 10, padding: 40, minHeight: 200 },
     centeredTxt: { fontSize: 13, textAlign: "center" },
     errIcon:     { width: 56, height: 56, borderRadius: 14, alignItems: "center", justifyContent: "center", marginBottom: 4 },
     errTitle:    { fontSize: 15, fontWeight: "700" },
-    retryBtn: {
-      flexDirection: "row", alignItems: "center", gap: 6,
-      borderRadius: 8, paddingHorizontal: 16, paddingVertical: 10, marginTop: 4,
-    },
+    retryBtn: { flexDirection: "row", alignItems: "center", gap: 6, borderRadius: 8, paddingHorizontal: 16, paddingVertical: 10, marginTop: 4 },
     retryTxt: { color: "#fff", fontWeight: "700", fontSize: 13 },
-
-    // Modal
     overlay: { flex: 1, backgroundColor: "rgba(0,0,0,0.55)", alignItems: "center", justifyContent: "center", padding: 20 },
-    mCard: {
-      width: "100%", borderRadius: 20, overflow: "hidden",
-      shadowColor: "#000", shadowOffset: { width: 0, height: 8 }, shadowOpacity: 0.25, shadowRadius: 20, elevation: 16,
-    },
+    mCard: { width: "100%", borderRadius: 20, overflow: "hidden", shadowColor: "#000", shadowOffset: { width: 0, height: 8 }, shadowOpacity: 0.25, shadowRadius: 20, elevation: 16 },
     mTop:      { flexDirection: "row", alignItems: "flex-start", gap: 12, padding: 20, paddingBottom: 16 },
     mIconBox:  { width: 44, height: 44, borderRadius: 12, alignItems: "center", justifyContent: "center", flexShrink: 0 },
     mTitle:    { fontSize: 15, fontWeight: "800", marginBottom: 2 },
     mSubtitle: { fontSize: 12, color: MUTED },
     mDivider:  { height: 1 },
-
-    mUserCard: {
-      flexDirection: "row", alignItems: "center", gap: 12,
-      margin: 16, borderRadius: 12, borderWidth: 1, padding: 12,
-    },
+    mUserCard: { flexDirection: "row", alignItems: "center", gap: 12, margin: 16, borderRadius: 12, borderWidth: 1, padding: 12 },
     mAvatar:    { width: 40, height: 40, borderRadius: 20, alignItems: "center", justifyContent: "center", flexShrink: 0 },
     mAvatarTxt: { fontSize: 16, fontWeight: "800" },
     mUserName:  { fontSize: 13, fontWeight: "700", marginBottom: 2 },
     mUserSub:   { fontSize: 11, lineHeight: 16 },
-    mStatusBadge: {
-      flexDirection: "row", alignItems: "center", gap: 4,
-      borderRadius: 6, paddingHorizontal: 8, paddingVertical: 4, flexShrink: 0,
-    },
+    mStatusBadge: { flexDirection: "row", alignItems: "center", gap: 4, borderRadius: 6, paddingHorizontal: 8, paddingVertical: 4, flexShrink: 0 },
     mStatusTxt: { fontSize: 10, fontWeight: "700" },
-
     mBody:      { fontSize: 13, lineHeight: 20, color: MUTED, paddingHorizontal: 16, marginBottom: 16 },
     mBtns:      { flexDirection: "row", gap: 10, paddingHorizontal: 16, paddingBottom: 20 },
-    mCancelBtn: {
-      flex: 1, borderWidth: 1, borderRadius: 10,
-      paddingVertical: 13, alignItems: "center",
-    },
+    mCancelBtn: { flex: 1, borderWidth: 1, borderRadius: 10, paddingVertical: 13, alignItems: "center" },
     mCancelTxt: { fontWeight: "600", fontSize: 14 },
-    mActionBtn: {
-      flex: 1.4, borderRadius: 10, paddingVertical: 13,
-      flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6,
-    },
+    mActionBtn: { flex: 1.4, borderRadius: 10, paddingVertical: 13, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6 },
     mActionTxt: { color: "#fff", fontWeight: "700", fontSize: 14 },
   });
 }

@@ -1,12 +1,13 @@
 // app/system-admin/reports/financial.tsx
 import Ionicons from "react-native-vector-icons/Ionicons";
 
-
 import React, { useEffect, useMemo, useState } from "react";
 import {
+  Alert,
   Modal,
   Platform,
   ScrollView,
+  Share,
   StyleSheet,
   Text,
   TextInput,
@@ -56,7 +57,7 @@ interface Corporate {
   companies: { name: string; amount: number }[];
 }
 
-// ─── Mock data generator ──────────────────────────────────────────────────────
+// ─── Mock data ────────────────────────────────────────────────────────────────
 const CORPORATES_LIST = ["Sample Insurance CO", "AGICO", "jazzcash", "TechNova Solutions", "Test Corporate"];
 const COMPANIES_LIST  = ["NATIONAL GRID COMPANY", "GLOBAL PHARMACEUTICALS", "PPHI SINDH", "Unassigned", "TELENOR PAKISTAN"];
 const EMPLOYEES_LIST  = ["NOOR FATIMA", "AHMED RAZA", "SARA KHAN", "BILAL AHMAD", "FATIMA ZIA", "USMAN ALI", "HINA MALIK", "TARIQ MEHMOOD"];
@@ -105,6 +106,198 @@ const STATUS_COLOR: Record<string, string> = {
 };
 
 const PER_PAGE_OPTIONS = [10, 25, 50];
+
+// ─── CSV builders ─────────────────────────────────────────────────────────────
+const csvCell = (val: string | number): string => {
+  const s = String(val ?? "");
+  return s.includes(",") || s.includes('"') || s.includes("\n")
+    ? `"${s.replace(/"/g, '""')}"`
+    : s;
+};
+
+function buildGopCsv(rows: GopRow[]): string {
+  const header = [
+    "No.", "Corporate", "Company", "Employee Name", "Patient Name",
+    "Issued Date", "Folio Number", "GOP Number", "Policy Number",
+    "Hospital", "Service Type", "Admission Date", "Discharge Date",
+    "Status", "Amount (PKR)", "Deduction (PKR)", "Net Payable (PKR)",
+  ].join(",");
+  const body = rows.map((r, i) =>
+    [
+      i + 1, r.corporate, r.company, r.employeeName, r.patientName,
+      r.issuedDate, r.folioNumber, r.gopNumber, r.policyNumber,
+      r.hospital, r.serviceType, r.admissionDate, r.dischargeDate,
+      r.status, r.amount, r.deduction, r.netPayable,
+    ].map(csvCell).join(",")
+  );
+  return [header, ...body].join("\r\n");
+}
+
+function buildSummaryCsv(s: SummaryData): string {
+  return [
+    "Metric,Value (PKR)",
+    `Total Amount,${s.totalAmount}`,
+    `Settled,${s.settled}`,
+    `Outstanding,${s.outstanding}`,
+    `Daily Spend,${s.dailySpend}`,
+    `Monthly Spend,${s.monthlySpend}`,
+    `Yearly Spend,${s.yearlySpend}`,
+  ].join("\r\n");
+}
+
+function buildCorporateCsv(corps: Corporate[]): string {
+  const lines = ["Corporate ID,Corporate Name,Company,Amount (PKR),Total (PKR)"];
+  corps.forEach((corp) => {
+    corp.companies.forEach((c, idx) => {
+      lines.push(
+        [
+          idx === 0 ? corp.id   : "",
+          idx === 0 ? corp.name : "",
+          c.name || "Unassigned",
+          c.amount,
+          idx === 0 ? corp.total : "",
+        ].map(csvCell).join(",")
+      );
+    });
+  });
+  return lines.join("\r\n");
+}
+
+/**
+ * Share CSV content using React Native's built-in Share API.
+ * On iOS/Android this opens the native share sheet with the CSV as a plain-text message.
+ * The user can copy the text, share to WhatsApp, email it, etc.
+ */
+async function shareAsCsv(filename: string, csv: string): Promise<void> {
+  const ts      = new Date().toLocaleString();
+  const message = `📊 ${filename}\nGenerated: ${ts}\n\n${csv}`;
+
+  await Share.share(
+    {
+      title:   filename,
+      message: Platform.OS === "android" ? message : csv,
+      url:     Platform.OS === "ios"
+        ? `data:text/csv;charset=utf-8,${encodeURIComponent(csv)}`
+        : undefined,
+    },
+    { dialogTitle: `Export ${filename}` }
+  );
+}
+
+// ─── Export Menu ──────────────────────────────────────────────────────────────
+interface ExportOption {
+  key:   "gop_all" | "gop_filtered" | "summary" | "corporates";
+  label: string;
+  sub:   string;
+  icon:  string;
+}
+
+function ExportMenu({
+  visible, onClose, onSelect, colors, isDark, activeTab,
+}: {
+  visible: boolean;
+  onClose: () => void;
+  onSelect: (k: ExportOption["key"]) => void;
+  colors: any;
+  isDark: boolean;
+  activeTab: "summary" | "gop" | "corporate";
+}) {
+  const PRIMARY = colors.primary ?? "#2563EB";
+  const TEXT    = colors.text    ?? (isDark ? "#F1F5F9" : "#111827");
+  const BORDER  = isDark ? "#273449" : "#E5E7EB";
+  const BG      = isDark ? "#0F172A" : "#FFFFFF";
+  const MUTED   = isDark ? "#64748B" : "#6B7280";
+
+  const allOptions: ExportOption[] = [
+    { key: "gop_filtered", label: "Export Current View",  sub: "GOP rows matching active filters",  icon: "funnel-outline"         },
+    { key: "gop_all",      label: "Export All GOP Rows",  sub: "All 226 records, no filters",       icon: "document-text-outline"  },
+    { key: "summary",      label: "Export Summary Data",  sub: "Financial KPIs",                    icon: "stats-chart-outline"    },
+    { key: "corporates",   label: "Export Corporates",    sub: "Corporate & subsidiary breakdown",  icon: "business-outline"       },
+  ];
+
+  // Float the most-relevant option to the top based on active tab
+  const options =
+    activeTab === "gop"       ? allOptions :
+    activeTab === "corporate" ? [allOptions[3], allOptions[1], allOptions[2], allOptions[0]] :
+                                [allOptions[2], allOptions[1], allOptions[3], allOptions[0]];
+
+  return (
+    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
+      <TouchableOpacity style={emS.backdrop} activeOpacity={1} onPress={onClose} />
+      <View style={[emS.card, { backgroundColor: BG, borderColor: BORDER }]}>
+
+        {/* Header */}
+        <View style={[emS.header, { borderBottomColor: BORDER }]}>
+          <View style={emS.headerLeft}>
+            <View style={[emS.headerIcon, { backgroundColor: PRIMARY + "18" }]}>
+              <Ionicons name="download-outline" size={16} color={PRIMARY} />
+            </View>
+            <View>
+              <Text style={[emS.title,   { color: TEXT  }]}>Export Data</Text>
+              <Text style={[emS.titleSub, { color: MUTED }]}>Shared as text / CSV</Text>
+            </View>
+          </View>
+          <TouchableOpacity
+            onPress={onClose}
+            style={[emS.closeBtn, { backgroundColor: isDark ? "#1E293B" : "#F3F4F6" }]}
+          >
+            <Ionicons name="close" size={16} color={MUTED} />
+          </TouchableOpacity>
+        </View>
+
+        {/* Options */}
+        {options.map((opt, i) => (
+          <TouchableOpacity
+            key={opt.key}
+            style={[
+              emS.option,
+              { borderTopColor: i === 0 ? "transparent" : BORDER },
+            ]}
+            onPress={() => { onClose(); onSelect(opt.key); }}
+            activeOpacity={0.7}
+          >
+            <View style={[emS.optIcon, { backgroundColor: PRIMARY + "12" }]}>
+              <Ionicons name={opt.icon as any} size={17} color={PRIMARY} />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={[emS.optLabel, { color: TEXT  }]}>{opt.label}</Text>
+              <Text style={[emS.optSub,   { color: MUTED }]}>{opt.sub}</Text>
+            </View>
+            <Ionicons name="chevron-forward" size={13} color={MUTED} />
+          </TouchableOpacity>
+        ))}
+      </View>
+    </Modal>
+  );
+}
+
+const emS = StyleSheet.create({
+  backdrop:   { position: "absolute", top: 0, left: 0, right: 0, bottom: 0, backgroundColor: "rgba(0,0,0,0.4)" },
+  card: {
+    position: "absolute",
+    top: Platform.OS === "android" ? 68 : 88,
+    right: 14,
+    width: 295,
+    borderRadius: 16,
+    borderWidth: 0.5,
+    overflow: "hidden",
+    shadowColor: "#000",
+    shadowOffset: { width: 0, height: 8 },
+    shadowOpacity: 0.18,
+    shadowRadius: 20,
+    elevation: 24,
+  },
+  header:     { flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 14, paddingVertical: 12, borderBottomWidth: 0.5 },
+  headerLeft: { flexDirection: "row", alignItems: "center", gap: 10 },
+  headerIcon: { width: 34, height: 34, borderRadius: 10, alignItems: "center", justifyContent: "center" },
+  title:      { fontSize: 13, fontWeight: "800" },
+  titleSub:   { fontSize: 10, marginTop: 1 },
+  closeBtn:   { width: 26, height: 26, borderRadius: 13, alignItems: "center", justifyContent: "center" },
+  option:     { flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 14, paddingVertical: 13, borderTopWidth: 0.5 },
+  optIcon:    { width: 34, height: 34, borderRadius: 10, alignItems: "center", justifyContent: "center" },
+  optLabel:   { fontSize: 13, fontWeight: "700", marginBottom: 2 },
+  optSub:     { fontSize: 10 },
+});
 
 // ─── Status Badge ─────────────────────────────────────────────────────────────
 function StatusBadge({ status }: { status: string }) {
@@ -179,7 +372,7 @@ const ccS = StyleSheet.create({
   cAmt:     { fontSize: 11, fontWeight: "600" },
 });
 
-// ─── Detail Row (popup) ───────────────────────────────────────────────────────
+// ─── Detail Row ───────────────────────────────────────────────────────────────
 function DetailBar({ label, value, accent, colors }: {
   label: string; value: string; accent?: string; colors: any;
 }) {
@@ -197,9 +390,9 @@ const dbS = StyleSheet.create({
 });
 
 // ─── GOP Row Card ─────────────────────────────────────────────────────────────
-function GopCard({
-  row, index, colors, onPress,
-}: { row: GopRow; index: number; colors: any; onPress: () => void }) {
+function GopCard({ row, index, colors, onPress }: {
+  row: GopRow; index: number; colors: any; onPress: () => void;
+}) {
   return (
     <TouchableOpacity
       style={[gcS.card, { backgroundColor: colors.card, borderColor: colors.border }]}
@@ -255,9 +448,7 @@ const gcS = StyleSheet.create({
 });
 
 // ─── Dropdown Selector ────────────────────────────────────────────────────────
-function DropdownSelector({
-  label, value, options, onSelect, colors, isDark,
-}: {
+function DropdownSelector({ label, value, options, onSelect, colors, isDark }: {
   label: string; value: string; options: string[];
   onSelect: (v: string) => void; colors: any; isDark: boolean;
 }) {
@@ -273,7 +464,6 @@ function DropdownSelector({
         <Text style={[ddS.selectTxt, { color: colors.text }]} numberOfLines={1}>{value}</Text>
         <Ionicons name="chevron-down" size={13} color={colors.textSecondary ?? "#94A3B8"} />
       </TouchableOpacity>
-
       <Modal visible={open} transparent animationType="fade" onRequestClose={() => setOpen(false)}>
         <TouchableOpacity style={ddS.backdrop} activeOpacity={1} onPress={() => setOpen(false)} />
         <View style={[ddS.menu, { backgroundColor: isDark ? "#1E293B" : "#FFFFFF", borderColor: colors.border }]}>
@@ -313,134 +503,149 @@ export default function FinancialReportsScreen() {
   const { colors, theme } = useLang();
   const isDark = theme === "dark";
 
-  const [tab, setTab] = useState<"summary" | "gop" | "corporate">("summary");
+  const PRIMARY = colors.primary    ?? "#2563EB";
+  const TEXT    = colors.text       ?? (isDark ? "#F1F5F9" : "#111827");
+  const MUTED   = isDark ? "#64748B" : "#6B7280";
+  const BG      = colors.background ?? (isDark ? "#0D1117" : "#F1F5F9");
+  const SURFACE = isDark ? "#1E293B" : "#FFFFFF";
+  const BORDER  = isDark ? "#273449" : "#E5E7EB";
 
-  // ── Summary state ──
-  const [summary, setSummary] = useState<SummaryData | null>(null);
+  const [tab,           setTab]           = useState<"summary" | "gop" | "corporate">("summary");
+  const [exportOpen,    setExportOpen]    = useState(false);
+  const [exporting,     setExporting]     = useState(false);
+  const [summary,       setSummary]       = useState<SummaryData | null>(null);
 
-  // ── GOP filter state ──────────────────────────────────────────────────────
-  // Inline filter bar (matches screenshot exactly)
-  const [fCorporate,   setFCorporate]   = useState("All Corporates");
-  const [fCompany,     setFCompany]     = useState("All Companies");
-  const [fFrom,        setFFrom]        = useState("");
-  const [fTo,          setFTo]          = useState("");
-  const [fPolicySearch,setFPolicySearch]= useState("");
-  const [fHospital,    setFHospital]    = useState("");
-  const [fGopNumber,   setFGopNumber]   = useState("");
+  const [fCorporate,    setFCorporate]    = useState("All Corporates");
+  const [fCompany,      setFCompany]      = useState("All Companies");
+  const [fFrom,         setFFrom]         = useState("");
+  const [fTo,           setFTo]           = useState("");
+  const [fPolicySearch, setFPolicySearch] = useState("");
+  const [fHospital,     setFHospital]     = useState("");
+  const [fGopNumber,    setFGopNumber]    = useState("");
+  const [search,        setSearch]        = useState("");
+  const [filterOpen,    setFilterOpen]    = useState(false);
+  const [statusFilter,  setStatusFilter]  = useState("ALL");
+  const [gopPage,       setGopPage]       = useState(1);
+  const [perPage,       setPerPage]       = useState(10);
+  const [selectedRow,   setSelectedRow]   = useState<GopRow | null>(null);
 
-  // Search + extra filter sidebar
-  const [search,       setSearch]       = useState("");
-  const [filterOpen,   setFilterOpen]   = useState(false);
-  const [statusFilter, setStatusFilter] = useState("ALL");
-
-  // Pagination
-  const [gopPage, setGopPage] = useState(1);
-  const [perPage, setPerPage] = useState(10);
-
-  // Detail popup
-  const [selectedRow, setSelectedRow] = useState<GopRow | null>(null);
-
-  // ── Corporate tab ──
   const [corporates, setCorporates] = useState<Corporate[]>([]);
   const [fromDate,   setFromDate]   = useState("");
   const [toDate,     setToDate]     = useState("");
 
-  // ── Unique dropdown options ──
   const uniqueCorporates = useMemo(() => ["All Corporates", ...Array.from(new Set(ALL_MOCK_ROWS.map((r) => r.corporate)))], []);
-  const uniqueCompanies  = useMemo(() => ["All Companies",  ...Array.from(new Set(ALL_MOCK_ROWS.map((r) => r.company)))], []);
-  const uniqueHospitals  = useMemo(() => ["All Hospitals",  ...Array.from(new Set(ALL_MOCK_ROWS.map((r) => r.hospital)))], []);
+  const uniqueCompanies  = useMemo(() => ["All Companies",  ...Array.from(new Set(ALL_MOCK_ROWS.map((r) => r.company)))],   []);
 
-  // ── Derived / filtered rows ────────────────────────────────────────────────
-  const filteredRows = useMemo(() => {
-    return ALL_MOCK_ROWS.filter((r) => {
-      // Inline filter bar
-      if (fCorporate !== "All Corporates" && r.corporate !== fCorporate) return false;
-      if (fCompany   !== "All Companies"  && r.company   !== fCompany)   return false;
-      if (fPolicySearch.trim() && !r.policyNumber.toLowerCase().includes(fPolicySearch.toLowerCase()) && !r.folioNumber.toLowerCase().includes(fPolicySearch.toLowerCase())) return false;
-      if (fHospital  !== "" && fHospital !== "All Hospitals" && !r.hospital.toLowerCase().includes(fHospital.toLowerCase())) return false;
-      if (fGopNumber.trim() && !r.gopNumber.toLowerCase().includes(fGopNumber.toLowerCase())) return false;
-      // Date range filter
-      if (fFrom.trim()) {
-        const from = new Date(fFrom);
-        const rowDate = new Date(r.issuedDate);
-        if (!isNaN(from.getTime()) && rowDate < from) return false;
-      }
-      if (fTo.trim()) {
-        const to = new Date(fTo);
-        const rowDate = new Date(r.issuedDate);
-        if (!isNaN(to.getTime()) && rowDate > to) return false;
-      }
-      // Status filter
-      if (statusFilter !== "ALL" && r.status !== statusFilter) return false;
-      // General search
-      if (search.trim()) {
-        const q = search.toLowerCase();
-        const hit = [r.corporate, r.company, r.employeeName, r.gopNumber, r.folioNumber, r.patientName, r.hospital]
-          .some((v) => v.toLowerCase().includes(q));
-        if (!hit) return false;
-      }
-      return true;
-    });
-  }, [fCorporate, fCompany, fPolicySearch, fHospital, fGopNumber, fFrom, fTo, statusFilter, search]);
+  const filteredRows = useMemo(() => ALL_MOCK_ROWS.filter((r) => {
+    if (fCorporate !== "All Corporates" && r.corporate !== fCorporate) return false;
+    if (fCompany   !== "All Companies"  && r.company   !== fCompany)   return false;
+    if (fPolicySearch.trim() && !r.policyNumber.toLowerCase().includes(fPolicySearch.toLowerCase()) && !r.folioNumber.toLowerCase().includes(fPolicySearch.toLowerCase())) return false;
+    if (fHospital  !== "" && fHospital !== "All Hospitals" && !r.hospital.toLowerCase().includes(fHospital.toLowerCase())) return false;
+    if (fGopNumber.trim() && !r.gopNumber.toLowerCase().includes(fGopNumber.toLowerCase())) return false;
+    if (fFrom.trim()) { const d = new Date(fFrom); if (!isNaN(d.getTime()) && new Date(r.issuedDate) < d) return false; }
+    if (fTo.trim())   { const d = new Date(fTo);   if (!isNaN(d.getTime()) && new Date(r.issuedDate) > d) return false; }
+    if (statusFilter !== "ALL" && r.status !== statusFilter) return false;
+    if (search.trim()) {
+      const q = search.toLowerCase();
+      if (![r.corporate, r.company, r.employeeName, r.gopNumber, r.folioNumber, r.patientName, r.hospital].some((v) => v.toLowerCase().includes(q))) return false;
+    }
+    return true;
+  }), [fCorporate, fCompany, fPolicySearch, fHospital, fGopNumber, fFrom, fTo, statusFilter, search]);
 
   const totalFiltered = filteredRows.length;
   const totalPages    = Math.max(1, Math.ceil(totalFiltered / perPage));
   const safePage      = Math.min(gopPage, totalPages);
+  const pageRows      = useMemo(() => filteredRows.slice((safePage - 1) * perPage, safePage * perPage), [filteredRows, safePage, perPage]);
 
-  // ← KEY FIX: correct slice so each page shows DIFFERENT rows
-  const pageRows = useMemo(
-    () => filteredRows.slice((safePage - 1) * perPage, safePage * perPage),
-    [filteredRows, safePage, perPage]
-  );
-
-  // Reset page when any filter changes
   useEffect(() => { setGopPage(1); }, [fCorporate, fCompany, fPolicySearch, fHospital, fGopNumber, fFrom, fTo, statusFilter, search, perPage]);
 
-  // Load summary
   useEffect(() => {
     setSummary({ totalAmount: 5_420_000, settled: 3_100_000, dailySpend: 48_000, monthlySpend: 1_200_000, yearlySpend: 5_420_000, outstanding: 2_320_000 });
   }, []);
 
-  // Load corporates
   useEffect(() => {
     if (tab === "corporate") {
       setCorporates([
-        { id: 42152, name: "aa",                        total: 300_000,   companies: [{ name: "Unassigned", amount: 300_000 }] },
-        { id: 42418, name: "AGICO",                     total: 48_000,    companies: [{ name: "Unassigned", amount: 48_000  }] },
-        { id: 73636, name: "Coverages",                 total: 1_000,     companies: [{ name: "A",          amount: 1_000   }] },
-        { id: 73246, name: "Financial",                 total: 2_000,     companies: [{ name: "N", amount: 1_000 }, { name: "Ps19", amount: 1_000 }] },
-        { id: 42362, name: "jazzcash",                  total: 2_600_000, companies: [{ name: "AGICO", amount: 10 }, { name: "Unassigned", amount: 2_600_000 }] },
-        { id: 55104, name: "Sample Insurance CO",       total: 2_500_000, companies: [{ name: "ajiko", amount: 5_000 }, { name: "GLOBAL PHARMACEUTICALS (PVT) LTD", amount: 125_000 }, { name: "NATIONAL GRID COMPANY OF PAKISTAN", amount: 30_000 }, { name: "NATIONAL GRID COMPANY OF PAKISTAN (OPD)", amount: 940_000 }, { name: "PowerSoft19", amount: 0 }, { name: "PPHI SINDH", amount: 488_000 }, { name: "Unassigned", amount: 907_000 }] },
-        { id: 40457, name: "TechNova Solutions (Pvt) Ltd", total: 30_000, companies: [{ name: "Unassigned", amount: 30_000 }] },
-        { id: 74394, name: "telenor",                   total: 50,        companies: [{ name: "AGICO", amount: 50 }] },
-        { id: 52916, name: "Test Corporate System",     total: 1_100_000, companies: [{ name: "Company", amount: 6_000 }, { name: "fdh team", amount: 25_000 }, { name: "Powersoft19.1", amount: 329 }, { name: "powersoft19.2", amount: 629 }, { name: "ps19 gulberg", amount: 782_000 }, { name: "TELENOR PAKISTAN (PRIVATE) LIMITED", amount: 1 }, { name: "Unassigned", amount: 329_000 }, { name: "xyz", amount: 0 }] },
-        { id: 60658, name: "TestH012",                  total: 1_000,     companies: [{ name: "ps19", amount: 0 }, { name: "Unassigned", amount: 1_000 }] },
+        { id: 42152, name: "aa",                           total: 300_000,   companies: [{ name: "Unassigned", amount: 300_000 }] },
+        { id: 42418, name: "AGICO",                        total: 48_000,    companies: [{ name: "Unassigned", amount: 48_000  }] },
+        { id: 73636, name: "Coverages",                    total: 1_000,     companies: [{ name: "A",          amount: 1_000   }] },
+        { id: 73246, name: "Financial",                    total: 2_000,     companies: [{ name: "N", amount: 1_000 }, { name: "Ps19", amount: 1_000 }] },
+        { id: 42362, name: "jazzcash",                     total: 2_600_000, companies: [{ name: "AGICO", amount: 10 }, { name: "Unassigned", amount: 2_600_000 }] },
+        { id: 55104, name: "Sample Insurance CO",          total: 2_500_000, companies: [{ name: "ajiko", amount: 5_000 }, { name: "GLOBAL PHARMACEUTICALS (PVT) LTD", amount: 125_000 }, { name: "NATIONAL GRID COMPANY OF PAKISTAN", amount: 30_000 }, { name: "NATIONAL GRID COMPANY OF PAKISTAN (OPD)", amount: 940_000 }, { name: "PowerSoft19", amount: 0 }, { name: "PPHI SINDH", amount: 488_000 }, { name: "Unassigned", amount: 907_000 }] },
+        { id: 40457, name: "TechNova Solutions (Pvt) Ltd", total: 30_000,    companies: [{ name: "Unassigned", amount: 30_000 }] },
+        { id: 74394, name: "telenor",                      total: 50,        companies: [{ name: "AGICO", amount: 50 }] },
+        { id: 52916, name: "Test Corporate System",        total: 1_100_000, companies: [{ name: "Company", amount: 6_000 }, { name: "fdh team", amount: 25_000 }, { name: "Powersoft19.1", amount: 329 }, { name: "powersoft19.2", amount: 629 }, { name: "ps19 gulberg", amount: 782_000 }, { name: "TELENOR PAKISTAN (PRIVATE) LIMITED", amount: 1 }, { name: "Unassigned", amount: 329_000 }, { name: "xyz", amount: 0 }] },
+        { id: 60658, name: "TestH012",                     total: 1_000,     companies: [{ name: "ps19", amount: 0 }, { name: "Unassigned", amount: 1_000 }] },
       ]);
     }
   }, [tab]);
 
+  // ── Export handler ──────────────────────────────────────────────────────────
+  const handleExport = async (key: ExportOption["key"]) => {
+    if (exporting) return;
+    setExporting(true);
+    try {
+      const ts = new Date().toISOString().slice(0, 10); // e.g. 2026-06-17
+
+      if (key === "gop_all" || key === "gop_filtered") {
+        const rows     = key === "gop_all" ? ALL_MOCK_ROWS : filteredRows;
+        const filename = key === "gop_all"
+          ? `GOP_All_${ts}.csv`
+          : `GOP_Filtered_${rows.length}rows_${ts}.csv`;
+
+        if (rows.length === 0) {
+          Alert.alert("Nothing to Export", "No records match the current filters.");
+          return;
+        }
+        await shareAsCsv(filename, buildGopCsv(rows));
+
+      } else if (key === "summary") {
+        if (!summary) { Alert.alert("No Data", "Summary data is not loaded yet."); return; }
+        await shareAsCsv(`Financial_Summary_${ts}.csv`, buildSummaryCsv(summary));
+
+      } else if (key === "corporates") {
+        if (corporates.length === 0) {
+          Alert.alert(
+            "No Corporate Data",
+            "Open the Corporates tab first so the data loads, then export.",
+          );
+          return;
+        }
+        await shareAsCsv(`Corporates_${ts}.csv`, buildCorporateCsv(corporates));
+      }
+    } catch (err: any) {
+      // "User cancelled" is not an error worth alerting
+      const msg = String(err?.message ?? "").toLowerCase();
+      if (!msg.includes("cancel") && !msg.includes("dismiss")) {
+        Alert.alert("Export Failed", err?.message ?? "Something went wrong.");
+      }
+    } finally {
+      setExporting(false);
+    }
+  };
+
   const s = styles(colors, isDark);
 
   const summaryCards = summary ? [
-    { label: "Total Amount",  value: fmt(summary.totalAmount),  icon: "cash-outline",              accent: colors.primary },
-    { label: "Settled",       value: fmt(summary.settled),      icon: "checkmark-circle-outline",  accent: "#10B981" },
-    { label: "Outstanding",   value: fmt(summary.outstanding),  icon: "time-outline",              accent: "#F59E0B" },
-    { label: "Daily Spend",   value: fmt(summary.dailySpend),   icon: "today-outline",             accent: "#6366F1" },
-    { label: "Monthly",       value: fmt(summary.monthlySpend), icon: "calendar-outline",          accent: "#EC4899" },
-    { label: "Yearly",        value: fmt(summary.yearlySpend),  icon: "trending-up-outline",       accent: "#8B5CF6" },
+    { label: "Total Amount", value: fmt(summary.totalAmount),  icon: "cash-outline",             accent: PRIMARY    },
+    { label: "Settled",      value: fmt(summary.settled),      icon: "checkmark-circle-outline", accent: "#10B981"  },
+    { label: "Outstanding",  value: fmt(summary.outstanding),  icon: "time-outline",             accent: "#F59E0B"  },
+    { label: "Daily Spend",  value: fmt(summary.dailySpend),   icon: "today-outline",            accent: "#6366F1"  },
+    { label: "Monthly",      value: fmt(summary.monthlySpend), icon: "calendar-outline",         accent: "#EC4899"  },
+    { label: "Yearly",       value: fmt(summary.yearlySpend),  icon: "trending-up-outline",      accent: "#8B5CF6"  },
   ] : [];
 
-  const hasActiveFilters = fCorporate !== "All Corporates" || fCompany !== "All Companies" || fPolicySearch !== "" || fHospital !== "" && fHospital !== "All Hospitals" || fGopNumber !== "" || fFrom !== "" || fTo !== "" || statusFilter !== "ALL";
+  const hasActiveFilters =
+    fCorporate !== "All Corporates" || fCompany !== "All Companies" ||
+    fPolicySearch !== "" || (fHospital !== "" && fHospital !== "All Hospitals") ||
+    fGopNumber !== "" || fFrom !== "" || fTo !== "" || statusFilter !== "ALL";
 
   const clearAllFilters = () => {
-    setFCorporate("All Corporates");
-    setFCompany("All Companies");
-    setFFrom(""); setFTo("");
-    setFPolicySearch(""); setFHospital(""); setFGopNumber("");
-    setStatusFilter("ALL"); setSearch("");
+    setFCorporate("All Corporates"); setFCompany("All Companies");
+    setFFrom(""); setFTo(""); setFPolicySearch(""); setFHospital("");
+    setFGopNumber(""); setStatusFilter("ALL"); setSearch("");
   };
 
-  // Pagination range (5 pages around current)
   const pageButtons = useMemo(() => {
     const start = Math.max(1, Math.min(safePage - 2, totalPages - 4));
     return Array.from({ length: Math.min(5, totalPages) }, (_, i) => start + i);
@@ -448,29 +653,40 @@ export default function FinancialReportsScreen() {
 
   return (
     <SafeAreaProvider>
-      <SafeAreaView style={[s.safe, { backgroundColor: colors.background }]}>
+      <SafeAreaView style={[s.safe, { backgroundColor: BG }]}>
 
         {/* ── Header ── */}
-        <View style={[s.header, { backgroundColor: colors.background, borderBottomColor: colors.border }]}>
-          <TouchableOpacity style={s.backBtn} onPress={() => navigation.goBack()}>
-            <Ionicons name="arrow-back" size={22} color={colors.primary} />
+        <View style={[s.header, { backgroundColor: SURFACE, borderBottomColor: BORDER }]}>
+          <TouchableOpacity
+            style={[s.backBox, { backgroundColor: PRIMARY + "18" }]}
+            onPress={() => navigation.goBack()}
+          >
+            <Ionicons name="arrow-back" size={18} color={PRIMARY} />
           </TouchableOpacity>
-          <Text style={[s.headerTitle, { color: colors.text }]}>Financial Reports</Text>
-          <TouchableOpacity style={[s.exportBtn, { backgroundColor: colors.primary }]}>
-            <Ionicons name="download-outline" size={15} color="#fff" />
-            <Text style={s.exportTxt}>Export</Text>
+          <View style={{ flex: 1 }}>
+            <Text style={[s.headerTitle, { color: TEXT }]}>Financial Reports</Text>
+            <Text style={[s.headerSub,   { color: MUTED }]}>GOP claims, settlements & corporate spend</Text>
+          </View>
+          <TouchableOpacity
+            style={[s.exportBtn, { backgroundColor: exporting ? PRIMARY + "80" : PRIMARY }]}
+            onPress={() => !exporting && setExportOpen(true)}
+            disabled={exporting}
+            activeOpacity={0.85}
+          >
+            <Ionicons name={exporting ? "hourglass-outline" : "download-outline"} size={15} color="#fff" />
+            <Text style={s.exportTxt}>{exporting ? "…" : "Export"}</Text>
           </TouchableOpacity>
         </View>
 
-        {/* ── Tab Selector ── */}
-        <View style={[s.tabRow, { backgroundColor: colors.surface, borderBottomColor: colors.border }]}>
+        {/* ── Tabs ── */}
+        <View style={[s.tabRow, { backgroundColor: SURFACE, borderBottomColor: BORDER }]}>
           {(["summary", "gop", "corporate"] as const).map((t) => (
             <TouchableOpacity
               key={t}
-              style={[s.tabBtn, tab === t && { borderBottomColor: colors.primary, borderBottomWidth: 2.5 }]}
+              style={[s.tabBtn, tab === t && { borderBottomColor: PRIMARY, borderBottomWidth: 2.5 }]}
               onPress={() => setTab(t)}
             >
-              <Text style={[s.tabTxt, { color: tab === t ? colors.primary : colors.textSecondary }]}>
+              <Text style={[s.tabTxt, { color: tab === t ? PRIMARY : MUTED }]}>
                 {t === "summary" ? "Summary" : t === "gop" ? "GOP Table" : "Corporates"}
               </Text>
             </TouchableOpacity>
@@ -480,30 +696,34 @@ export default function FinancialReportsScreen() {
         {/* ══════════ SUMMARY TAB ══════════ */}
         {tab === "summary" && (
           <ScrollView contentContainerStyle={s.pad} showsVerticalScrollIndicator={false}>
-            {/* Overview title + scroll-right hint arrow */}
             <View style={s.overviewTitleRow}>
-              <Text style={[s.secTitle, { color: colors.text, marginBottom: 0 }]}>Overview</Text>
+              <Text style={[s.secTitle, { color: TEXT, marginBottom: 0 }]}>Overview</Text>
               <View style={s.scrollHint}>
-                <Text style={[s.scrollHintTxt, { color: colors.textSecondary ?? "#94A3B8" }]}>scroll</Text>
-                <Ionicons name="chevron-forward" size={13} color={colors.textSecondary ?? "#94A3B8"} />
+                <Text style={[s.scrollHintTxt, { color: MUTED }]}>scroll</Text>
+                <Ionicons name="chevron-forward" size={13} color={MUTED} />
               </View>
             </View>
             <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 20, marginTop: 10 }}>
               {summaryCards.map((c) => <SummaryCard key={c.label} {...c} colors={colors} />)}
             </ScrollView>
-            <Text style={[s.secTitle, { color: colors.text }]}>Quick Actions</Text>
+            <Text style={[s.secTitle, { color: TEXT }]}>Quick Actions</Text>
             <View style={s.actionGrid}>
               {[
-                { label: "Full Report",   icon: "document-text-outline", color: colors.primary },
-                { label: "Export CSV",    icon: "download-outline",       color: "#10B981" },
-                { label: "Backfill Data", icon: "refresh-outline",        color: "#F59E0B" },
-                { label: "Filter Corps",  icon: "filter-outline",         color: "#6366F1" },
+                { label: "Full Report",   icon: "document-text-outline", color: PRIMARY,   key: "gop_all"      as ExportOption["key"] },
+                { label: "Export CSV",    icon: "download-outline",       color: "#10B981", key: "gop_filtered" as ExportOption["key"] },
+                { label: "Summary Data",  icon: "stats-chart-outline",    color: "#F59E0B", key: "summary"      as ExportOption["key"] },
+                { label: "Corporates",    icon: "business-outline",       color: "#6366F1", key: "corporates"   as ExportOption["key"] },
               ].map((a) => (
-                <TouchableOpacity key={a.label} style={[s.actionCard, { backgroundColor: colors.card, borderColor: a.color + "44" }]}>
+                <TouchableOpacity
+                  key={a.label}
+                  style={[s.actionCard, { backgroundColor: colors.card, borderColor: a.color + "44" }]}
+                  onPress={() => handleExport(a.key)}
+                  activeOpacity={0.8}
+                >
                   <View style={[s.actionIcon, { backgroundColor: a.color + "18" }]}>
                     <Ionicons name={a.icon as any} size={22} color={a.color} />
                   </View>
-                  <Text style={[s.actionLabel, { color: colors.text }]}>{a.label}</Text>
+                  <Text style={[s.actionLabel, { color: TEXT }]}>{a.label}</Text>
                 </TouchableOpacity>
               ))}
             </View>
@@ -513,72 +733,59 @@ export default function FinancialReportsScreen() {
         {/* ══════════ GOP TABLE TAB ══════════ */}
         {tab === "gop" && (
           <View style={{ flex: 1 }}>
-
-            {/* ── 1. Search bar + filter icon ── */}
-            <View style={[s.searchBarRow, { backgroundColor: colors.surface, borderBottomColor: colors.border }]}>
-              <View style={[s.searchWrap, { backgroundColor: colors.card, borderColor: colors.border }]}>
-                <Ionicons name="search-outline" size={14} color={colors.textSecondary} />
+            <View style={[s.searchBarRow, { backgroundColor: SURFACE, borderBottomColor: BORDER }]}>
+              <View style={[s.searchWrap, { backgroundColor: colors.card, borderColor: BORDER }]}>
+                <Ionicons name="search-outline" size={14} color={MUTED} />
                 <TextInput
-                  style={[s.searchInput, { color: colors.text }]}
-                  placeholder="Search by name, GOP, folio, hospital…"
-                  placeholderTextColor={colors.textSecondary}
+                  style={[s.searchInput, { color: TEXT }]}
+                  placeholder="Search by name, GOP, folio"
+                  placeholderTextColor={MUTED}
                   value={search}
                   onChangeText={setSearch}
                 />
                 {search.length > 0 && (
                   <TouchableOpacity onPress={() => setSearch("")}>
-                    <Ionicons name="close-circle" size={14} color={colors.textSecondary} />
+                    <Ionicons name="close-circle" size={14} color={MUTED} />
                   </TouchableOpacity>
                 )}
               </View>
               <TouchableOpacity
-                style={[s.filterIconBtn, {
-                  backgroundColor: hasActiveFilters ? colors.primary : colors.card,
-                  borderColor: colors.border,
-                }]}
+                style={[s.filterIconBtn, { backgroundColor: hasActiveFilters ? PRIMARY : colors.card, borderColor: BORDER }]}
                 onPress={() => setFilterOpen(true)}
               >
-                <Ionicons name="options-outline" size={18} color={hasActiveFilters ? "#fff" : colors.primary} />
+                <Ionicons name="options-outline" size={18} color={hasActiveFilters ? "#fff" : PRIMARY} />
                 {hasActiveFilters && <View style={[s.filterActiveDot, { backgroundColor: "#fff" }]} />}
               </TouchableOpacity>
             </View>
 
-            {/* ── 3. Record count + per-page bar — BELOW search, OUTSIDE scroll ── */}
-            <View style={[s.recordBar, { backgroundColor: colors.surface, borderBottomColor: colors.border }]}>
-              <Text style={[s.recordCount, { color: colors.textSecondary }]}>
+            <View style={[s.recordBar, { backgroundColor: SURFACE, borderBottomColor: BORDER }]}>
+              <Text style={[s.recordCount, { color: MUTED }]}>
                 {totalFiltered === 0
-                  ? "No records found"
-                  : `Showing ${(safePage - 1) * perPage + 1}–${Math.min(safePage * perPage, totalFiltered)} of ${totalFiltered} records`}
+                  ? "No records"
+                  : `${(safePage - 1) * perPage + 1}–${Math.min(safePage * perPage, totalFiltered)} of ${totalFiltered}`}
               </Text>
               <View style={s.perPageRow}>
-                <Text style={[s.perPageLabel, { color: colors.textSecondary }]}>Per page:</Text>
+                <Text style={[s.perPageLabel, { color: MUTED }]}>Per page:</Text>
                 {PER_PAGE_OPTIONS.map((n) => (
                   <TouchableOpacity
                     key={n}
-                    style={[s.perPageBtn, {
-                      backgroundColor: perPage === n ? colors.primary : colors.card,
-                      borderColor: perPage === n ? colors.primary : colors.border,
-                    }]}
+                    style={[s.perPageBtn, { backgroundColor: perPage === n ? PRIMARY : colors.card, borderColor: perPage === n ? PRIMARY : BORDER }]}
                     onPress={() => setPerPage(n)}
                   >
-                    <Text style={[s.perPageTxt, { color: perPage === n ? "#fff" : colors.textSecondary }]}>{n}</Text>
+                    <Text style={[s.perPageTxt, { color: perPage === n ? "#fff" : MUTED }]}>{n}</Text>
                   </TouchableOpacity>
                 ))}
               </View>
             </View>
 
-            {/* ── 4. Card list (scrollable) ── */}
-            <ScrollView
-              contentContainerStyle={{ padding: 12, paddingBottom: 30 }}
-              showsVerticalScrollIndicator={false}
-            >
+            <ScrollView contentContainerStyle={{ padding: 12, paddingBottom: 30 }} showsVerticalScrollIndicator={false}>
               {pageRows.length === 0 ? (
                 <View style={s.emptyState}>
-                  <Ionicons name="search-outline" size={36} color={colors.textSecondary} />
-                  <Text style={[s.emptyTxt, { color: colors.textSecondary }]}>No matching records</Text>
+                  <Ionicons name="search-outline" size={36} color={MUTED} />
+                  <Text style={[s.emptyTxt, { color: MUTED }]}>No matching records</Text>
                   {hasActiveFilters && (
-                    <TouchableOpacity onPress={clearAllFilters} style={[s.clearAllBtn, { borderColor: colors.primary }]}>
-                      <Text style={[s.clearAllTxt, { color: colors.primary }]}>Clear all filters</Text>
+                    <TouchableOpacity onPress={clearAllFilters} style={[s.clearAllBtn, { borderColor: PRIMARY }]}>
+                      <Text style={[s.clearAllTxt, { color: PRIMARY }]}>Clear filters</Text>
                     </TouchableOpacity>
                   )}
                 </View>
@@ -594,48 +801,28 @@ export default function FinancialReportsScreen() {
                 ))
               )}
 
-              {/* ── 5. Pagination ── */}
               {totalPages > 1 && (
                 <View style={s.pagination}>
-                  <TouchableOpacity
-                    style={[s.pgBtn, { borderColor: colors.border }]}
-                    disabled={safePage === 1}
-                    onPress={() => setGopPage(1)}
-                  >
-                    <Text style={[s.pgBtnTxt, { color: safePage === 1 ? colors.textSecondary : colors.text }]}>First</Text>
+                  <TouchableOpacity style={[s.pgBtn, { borderColor: BORDER }]} disabled={safePage === 1} onPress={() => setGopPage(1)}>
+                    <Text style={[s.pgBtnTxt, { color: safePage === 1 ? MUTED : TEXT }]}>First</Text>
                   </TouchableOpacity>
-                  <TouchableOpacity
-                    style={[s.pgBtn, { borderColor: colors.border }]}
-                    disabled={safePage === 1}
-                    onPress={() => setGopPage((p) => p - 1)}
-                  >
-                    <Text style={[s.pgBtnTxt, { color: safePage === 1 ? colors.textSecondary : colors.text }]}>‹</Text>
+                  <TouchableOpacity style={[s.pgBtn, { borderColor: BORDER }]} disabled={safePage === 1} onPress={() => setGopPage((p) => p - 1)}>
+                    <Text style={[s.pgBtnTxt, { color: safePage === 1 ? MUTED : TEXT }]}>‹</Text>
                   </TouchableOpacity>
                   {pageButtons.map((pg) => (
                     <TouchableOpacity
                       key={pg}
-                      style={[s.pgBtn, {
-                        borderColor: colors.border,
-                        backgroundColor: pg === safePage ? colors.primary : "transparent",
-                      }]}
+                      style={[s.pgBtn, { borderColor: BORDER, backgroundColor: pg === safePage ? PRIMARY : "transparent" }]}
                       onPress={() => setGopPage(pg)}
                     >
-                      <Text style={[s.pgBtnTxt, { color: pg === safePage ? "#fff" : colors.text }]}>{pg}</Text>
+                      <Text style={[s.pgBtnTxt, { color: pg === safePage ? "#fff" : TEXT }]}>{pg}</Text>
                     </TouchableOpacity>
                   ))}
-                  <TouchableOpacity
-                    style={[s.pgBtn, { borderColor: colors.border }]}
-                    disabled={safePage === totalPages}
-                    onPress={() => setGopPage((p) => p + 1)}
-                  >
-                    <Text style={[s.pgBtnTxt, { color: safePage === totalPages ? colors.textSecondary : colors.text }]}>›</Text>
+                  <TouchableOpacity style={[s.pgBtn, { borderColor: BORDER }]} disabled={safePage === totalPages} onPress={() => setGopPage((p) => p + 1)}>
+                    <Text style={[s.pgBtnTxt, { color: safePage === totalPages ? MUTED : TEXT }]}>›</Text>
                   </TouchableOpacity>
-                  <TouchableOpacity
-                    style={[s.pgBtn, { borderColor: colors.border }]}
-                    disabled={safePage === totalPages}
-                    onPress={() => setGopPage(totalPages)}
-                  >
-                    <Text style={[s.pgBtnTxt, { color: safePage === totalPages ? colors.textSecondary : colors.text }]}>Last</Text>
+                  <TouchableOpacity style={[s.pgBtn, { borderColor: BORDER }]} disabled={safePage === totalPages} onPress={() => setGopPage(totalPages)}>
+                    <Text style={[s.pgBtnTxt, { color: safePage === totalPages ? MUTED : TEXT }]}>Last</Text>
                   </TouchableOpacity>
                 </View>
               )}
@@ -646,35 +833,20 @@ export default function FinancialReportsScreen() {
         {/* ══════════ CORPORATES TAB ══════════ */}
         {tab === "corporate" && (
           <ScrollView contentContainerStyle={s.pad} showsVerticalScrollIndicator={false}>
-            <View style={[s.dateFilterRow, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+            <View style={[s.dateFilterRow, { backgroundColor: SURFACE, borderColor: BORDER }]}>
               <View style={s.dateGroup}>
-                <Text style={[s.dateLabel, { color: colors.textSecondary }]}>FROM</Text>
-                <TextInput
-                  style={[s.dateInput, { color: colors.text, borderColor: colors.border }]}
-                  placeholder="mm/dd/yyyy"
-                  placeholderTextColor={colors.textSecondary}
-                  value={fromDate}
-                  onChangeText={setFromDate}
-                />
+                <Text style={[s.dateLabel, { color: MUTED }]}>FROM</Text>
+                <TextInput style={[s.dateInput, { color: TEXT, borderColor: BORDER }]} placeholder="mm/dd/yyyy" placeholderTextColor={MUTED} value={fromDate} onChangeText={setFromDate} />
               </View>
               <View style={s.dateGroup}>
-                <Text style={[s.dateLabel, { color: colors.textSecondary }]}>TO</Text>
-                <TextInput
-                  style={[s.dateInput, { color: colors.text, borderColor: colors.border }]}
-                  placeholder="mm/dd/yyyy"
-                  placeholderTextColor={colors.textSecondary}
-                  value={toDate}
-                  onChangeText={setToDate}
-                />
+                <Text style={[s.dateLabel, { color: MUTED }]}>TO</Text>
+                <TextInput style={[s.dateInput, { color: TEXT, borderColor: BORDER }]} placeholder="mm/dd/yyyy" placeholderTextColor={MUTED} value={toDate} onChangeText={setToDate} />
               </View>
-              <TouchableOpacity
-                style={[s.resetBtn, { borderColor: colors.border }]}
-                onPress={() => { setFromDate(""); setToDate(""); }}
-              >
-                <Text style={[s.resetTxt, { color: colors.text }]}>Reset</Text>
+              <TouchableOpacity style={[s.resetBtn, { borderColor: BORDER }]} onPress={() => { setFromDate(""); setToDate(""); }}>
+                <Text style={[s.resetTxt, { color: TEXT }]}>Reset</Text>
               </TouchableOpacity>
             </View>
-            <Text style={[s.secTitle, { color: colors.text, marginTop: 16 }]}>Corporate & Subsidiary Summary</Text>
+            <Text style={[s.secTitle, { color: TEXT, marginTop: 16 }]}>Corporate & Subsidiary Summary</Text>
             {Array.from({ length: Math.ceil(corporates.length / 2) }, (_, row) => (
               <View key={row} style={s.corpGrid}>
                 {corporates.slice(row * 2, row * 2 + 2).map((corp) => (
@@ -688,158 +860,95 @@ export default function FinancialReportsScreen() {
           </ScrollView>
         )}
 
-        {/* ══════════ FULL FILTER SIDEBAR ══════════ */}
+        {/* ══════════ EXPORT MENU ══════════ */}
+        <ExportMenu
+          visible={exportOpen}
+          onClose={() => setExportOpen(false)}
+          onSelect={handleExport}
+          colors={colors}
+          isDark={isDark}
+          activeTab={tab}
+        />
+
+        {/* ══════════ FILTER SIDEBAR ══════════ */}
         <Modal visible={filterOpen} transparent animationType="fade" onRequestClose={() => setFilterOpen(false)}>
           <TouchableOpacity style={s.modalBackdrop} activeOpacity={1} onPress={() => setFilterOpen(false)} />
           <View style={[s.filterSidebar, { backgroundColor: isDark ? "#0F172A" : "#FFFFFF" }]}>
             <View style={s.filterSidebarHeader}>
-              <Text style={[s.filterSidebarTitle, { color: colors.text }]}>Filters</Text>
+              <Text style={[s.filterSidebarTitle, { color: TEXT }]}>Filters</Text>
               <TouchableOpacity onPress={() => setFilterOpen(false)}>
-                <Ionicons name="close" size={22} color={colors.text} />
+                <Ionicons name="close" size={22} color={TEXT} />
               </TouchableOpacity>
             </View>
             <ScrollView showsVerticalScrollIndicator={false} style={{ flex: 1 }} contentContainerStyle={{ padding: 16, paddingBottom: 24 }}>
-
-              {/* ── Corporates ── */}
-              <Text style={[s.filterGroupLabel, { color: colors.textSecondary }]}>CORPORATES</Text>
-              <View style={[s.sidebarSelectWrap, { borderColor: colors.border, backgroundColor: colors.surface }]}>
+              <Text style={[s.filterGroupLabel, { color: MUTED }]}>CORPORATES</Text>
+              <View style={[s.sidebarSelectWrap, { borderColor: BORDER, backgroundColor: colors.surface }]}>
                 {uniqueCorporates.map((opt) => (
-                  <TouchableOpacity
-                    key={opt}
-                    style={[s.filterOption, {
-                      backgroundColor: fCorporate === opt ? colors.primary + "18" : "transparent",
-                      borderColor:     fCorporate === opt ? colors.primary : colors.border,
-                    }]}
-                    onPress={() => setFCorporate(opt)}
-                  >
-                    <View style={[s.filterRadio, { borderColor: fCorporate === opt ? colors.primary : colors.border }]}>
-                      {fCorporate === opt && <View style={[s.filterRadioFill, { backgroundColor: colors.primary }]} />}
+                  <TouchableOpacity key={opt} style={[s.filterOption, { backgroundColor: fCorporate === opt ? PRIMARY + "18" : "transparent", borderColor: fCorporate === opt ? PRIMARY : BORDER }]} onPress={() => setFCorporate(opt)}>
+                    <View style={[s.filterRadio, { borderColor: fCorporate === opt ? PRIMARY : BORDER }]}>
+                      {fCorporate === opt && <View style={[s.filterRadioFill, { backgroundColor: PRIMARY }]} />}
                     </View>
-                    <Text style={[s.filterOptionTxt, { color: fCorporate === opt ? colors.primary : colors.text }]} numberOfLines={1}>{opt}</Text>
+                    <Text style={[s.filterOptionTxt, { color: fCorporate === opt ? PRIMARY : TEXT }]} numberOfLines={1}>{opt}</Text>
                   </TouchableOpacity>
                 ))}
               </View>
 
-              <View style={[s.filterDividerH, { backgroundColor: colors.border }]} />
-
-              {/* ── Companies ── */}
-              <Text style={[s.filterGroupLabel, { color: colors.textSecondary }]}>COMPANIES</Text>
-              <View style={[s.sidebarSelectWrap, { borderColor: colors.border, backgroundColor: colors.surface }]}>
+              <View style={[s.filterDividerH, { backgroundColor: BORDER }]} />
+              <Text style={[s.filterGroupLabel, { color: MUTED }]}>COMPANIES</Text>
+              <View style={[s.sidebarSelectWrap, { borderColor: BORDER, backgroundColor: colors.surface }]}>
                 {uniqueCompanies.map((opt) => (
-                  <TouchableOpacity
-                    key={opt}
-                    style={[s.filterOption, {
-                      backgroundColor: fCompany === opt ? colors.primary + "18" : "transparent",
-                      borderColor:     fCompany === opt ? colors.primary : colors.border,
-                    }]}
-                    onPress={() => setFCompany(opt)}
-                  >
-                    <View style={[s.filterRadio, { borderColor: fCompany === opt ? colors.primary : colors.border }]}>
-                      {fCompany === opt && <View style={[s.filterRadioFill, { backgroundColor: colors.primary }]} />}
+                  <TouchableOpacity key={opt} style={[s.filterOption, { backgroundColor: fCompany === opt ? PRIMARY + "18" : "transparent", borderColor: fCompany === opt ? PRIMARY : BORDER }]} onPress={() => setFCompany(opt)}>
+                    <View style={[s.filterRadio, { borderColor: fCompany === opt ? PRIMARY : BORDER }]}>
+                      {fCompany === opt && <View style={[s.filterRadioFill, { backgroundColor: PRIMARY }]} />}
                     </View>
-                    <Text style={[s.filterOptionTxt, { color: fCompany === opt ? colors.primary : colors.text }]} numberOfLines={1}>{opt}</Text>
+                    <Text style={[s.filterOptionTxt, { color: fCompany === opt ? PRIMARY : TEXT }]} numberOfLines={1}>{opt}</Text>
                   </TouchableOpacity>
                 ))}
               </View>
 
-              <View style={[s.filterDividerH, { backgroundColor: colors.border }]} />
-
-              {/* ── Date Range ── */}
-              <Text style={[s.filterGroupLabel, { color: colors.textSecondary }]}>DATE RANGE</Text>
+              <View style={[s.filterDividerH, { backgroundColor: BORDER }]} />
+              <Text style={[s.filterGroupLabel, { color: MUTED }]}>DATE RANGE</Text>
               <View style={s.dateRangeRow}>
                 <View style={{ flex: 1 }}>
-                  <Text style={[s.filterSubLabel, { color: colors.textSecondary }]}>FROM</Text>
-                  <TextInput
-                    style={[s.sidebarInput, { borderColor: colors.border, color: colors.text, backgroundColor: colors.card }]}
-                    placeholder="mm/dd/yyyy"
-                    placeholderTextColor={colors.textSecondary ?? "#94A3B8"}
-                    value={fFrom}
-                    onChangeText={setFFrom}
-                  />
+                  <Text style={[s.filterSubLabel, { color: MUTED }]}>FROM</Text>
+                  <TextInput style={[s.sidebarInput, { borderColor: BORDER, color: TEXT, backgroundColor: colors.card }]} placeholder="mm/dd/yyyy" placeholderTextColor={MUTED} value={fFrom} onChangeText={setFFrom} />
                 </View>
                 <View style={{ flex: 1, marginLeft: 8 }}>
-                  <Text style={[s.filterSubLabel, { color: colors.textSecondary }]}>TO</Text>
-                  <TextInput
-                    style={[s.sidebarInput, { borderColor: colors.border, color: colors.text, backgroundColor: colors.card }]}
-                    placeholder="mm/dd/yyyy"
-                    placeholderTextColor={colors.textSecondary ?? "#94A3B8"}
-                    value={fTo}
-                    onChangeText={setFTo}
-                  />
+                  <Text style={[s.filterSubLabel, { color: MUTED }]}>TO</Text>
+                  <TextInput style={[s.sidebarInput, { borderColor: BORDER, color: TEXT, backgroundColor: colors.card }]} placeholder="mm/dd/yyyy" placeholderTextColor={MUTED} value={fTo} onChangeText={setFTo} />
                 </View>
               </View>
 
-              <View style={[s.filterDividerH, { backgroundColor: colors.border }]} />
+              <View style={[s.filterDividerH, { backgroundColor: BORDER }]} />
+              <Text style={[s.filterGroupLabel, { color: MUTED }]}>POLICY / FOLIO NO</Text>
+              <TextInput style={[s.sidebarInput, { borderColor: BORDER, color: TEXT, backgroundColor: colors.card }]} placeholder="Search No..." placeholderTextColor={MUTED} value={fPolicySearch} onChangeText={setFPolicySearch} />
 
-              {/* ── Policy / Folio No ── */}
-              <Text style={[s.filterGroupLabel, { color: colors.textSecondary }]}>POLICY / FOLIO NO</Text>
-              <TextInput
-                style={[s.sidebarInput, { borderColor: colors.border, color: colors.text, backgroundColor: colors.card }]}
-                placeholder="Search No..."
-                placeholderTextColor={colors.textSecondary ?? "#94A3B8"}
-                value={fPolicySearch}
-                onChangeText={setFPolicySearch}
-              />
+              <View style={[s.filterDividerH, { backgroundColor: BORDER }]} />
+              <Text style={[s.filterGroupLabel, { color: MUTED }]}>HOSPITAL</Text>
+              <TextInput style={[s.sidebarInput, { borderColor: BORDER, color: TEXT, backgroundColor: colors.card }]} placeholder="Hospital name" placeholderTextColor={MUTED} value={fHospital === "All Hospitals" ? "" : fHospital} onChangeText={setFHospital} />
 
-              <View style={[s.filterDividerH, { backgroundColor: colors.border }]} />
+              <View style={[s.filterDividerH, { backgroundColor: BORDER }]} />
+              <Text style={[s.filterGroupLabel, { color: MUTED }]}>GOP NUMBER</Text>
+              <TextInput style={[s.sidebarInput, { borderColor: BORDER, color: TEXT, backgroundColor: colors.card }]} placeholder="GOP-100..." placeholderTextColor={MUTED} value={fGopNumber} onChangeText={setFGopNumber} />
 
-              {/* ── Hospital ── */}
-              <Text style={[s.filterGroupLabel, { color: colors.textSecondary }]}>HOSPITAL</Text>
-              <TextInput
-                style={[s.sidebarInput, { borderColor: colors.border, color: colors.text, backgroundColor: colors.card }]}
-                placeholder="Hospital Name"
-                placeholderTextColor={colors.textSecondary ?? "#94A3B8"}
-                value={fHospital === "All Hospitals" ? "" : fHospital}
-                onChangeText={setFHospital}
-              />
-
-              <View style={[s.filterDividerH, { backgroundColor: colors.border }]} />
-
-              {/* ── GOP Number ── */}
-              <Text style={[s.filterGroupLabel, { color: colors.textSecondary }]}>GOP NUMBER (TYPE)</Text>
-              <TextInput
-                style={[s.sidebarInput, { borderColor: colors.border, color: colors.text, backgroundColor: colors.card }]}
-                placeholder="GOP-100..."
-                placeholderTextColor={colors.textSecondary ?? "#94A3B8"}
-                value={fGopNumber}
-                onChangeText={setFGopNumber}
-              />
-
-              <View style={[s.filterDividerH, { backgroundColor: colors.border }]} />
-
-              {/* ── Status ── */}
-              <Text style={[s.filterGroupLabel, { color: colors.textSecondary }]}>STATUS</Text>
+              <View style={[s.filterDividerH, { backgroundColor: BORDER }]} />
+              <Text style={[s.filterGroupLabel, { color: MUTED }]}>STATUS</Text>
               {["ALL", "PENDING", "SETTLED", "REJECTED"].map((st) => (
-                <TouchableOpacity
-                  key={st}
-                  style={[s.filterOption, {
-                    backgroundColor: statusFilter === st ? colors.primary + "18" : "transparent",
-                    borderColor:     statusFilter === st ? colors.primary : colors.border,
-                  }]}
-                  onPress={() => setStatusFilter(st)}
-                >
-                  <View style={[s.filterRadio, { borderColor: statusFilter === st ? colors.primary : colors.border }]}>
-                    {statusFilter === st && <View style={[s.filterRadioFill, { backgroundColor: colors.primary }]} />}
+                <TouchableOpacity key={st} style={[s.filterOption, { backgroundColor: statusFilter === st ? PRIMARY + "18" : "transparent", borderColor: statusFilter === st ? PRIMARY : BORDER }]} onPress={() => setStatusFilter(st)}>
+                  <View style={[s.filterRadio, { borderColor: statusFilter === st ? PRIMARY : BORDER }]}>
+                    {statusFilter === st && <View style={[s.filterRadioFill, { backgroundColor: PRIMARY }]} />}
                   </View>
-                  <Text style={[s.filterOptionTxt, { color: statusFilter === st ? colors.primary : colors.text }]}>{st}</Text>
+                  <Text style={[s.filterOptionTxt, { color: statusFilter === st ? PRIMARY : TEXT }]}>{st}</Text>
                   {st !== "ALL" && <StatusBadge status={st} />}
                 </TouchableOpacity>
               ))}
-
             </ScrollView>
 
-            {/* Footer buttons */}
-            <View style={[s.filterFooter, { borderTopColor: colors.border }]}>
-              <TouchableOpacity
-                style={[s.filterClearBtn, { borderColor: colors.border }]}
-                onPress={clearAllFilters}
-              >
-                <Text style={[s.filterClearTxt, { color: colors.text }]}>Clear All</Text>
+            <View style={[s.filterFooter, { borderTopColor: BORDER }]}>
+              <TouchableOpacity style={[s.filterClearBtn, { borderColor: BORDER }]} onPress={clearAllFilters}>
+                <Text style={[s.filterClearTxt, { color: TEXT }]}>Clear All</Text>
               </TouchableOpacity>
-              <TouchableOpacity
-                style={[s.filterApplyBtn, { backgroundColor: colors.primary }]}
-                onPress={() => setFilterOpen(false)}
-              >
+              <TouchableOpacity style={[s.filterApplyBtn, { backgroundColor: PRIMARY }]} onPress={() => setFilterOpen(false)}>
                 <Text style={s.filterApplyTxt}>Apply</Text>
               </TouchableOpacity>
             </View>
@@ -851,34 +960,34 @@ export default function FinancialReportsScreen() {
           <TouchableOpacity style={s.modalBackdrop} activeOpacity={1} onPress={() => setSelectedRow(null)} />
           {selectedRow && (
             <View style={[s.detailSheet, { backgroundColor: isDark ? "#0F172A" : "#FFFFFF" }]}>
-              <View style={[s.sheetHandle, { backgroundColor: colors.border }]} />
+              <View style={[s.sheetHandle, { backgroundColor: BORDER }]} />
               <View style={s.detailHeader}>
                 <View style={{ flex: 1 }}>
-                  <Text style={[s.detailTitle, { color: colors.text }]} numberOfLines={1}>{selectedRow.corporate}</Text>
-                  <Text style={[s.detailSub,   { color: colors.textSecondary }]}>{selectedRow.gopNumber}</Text>
+                  <Text style={[s.detailTitle, { color: TEXT }]} numberOfLines={1}>{selectedRow.corporate}</Text>
+                  <Text style={[s.detailSub,   { color: MUTED }]}>{selectedRow.gopNumber}</Text>
                 </View>
                 <StatusBadge status={selectedRow.status} />
                 <TouchableOpacity onPress={() => setSelectedRow(null)} style={{ marginLeft: 10 }}>
-                  <Ionicons name="close" size={22} color={colors.text} />
+                  <Ionicons name="close" size={22} color={TEXT} />
                 </TouchableOpacity>
               </View>
               <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ padding: 16 }}>
-                <DetailBar label="Corporate"     value={selectedRow.corporate}          colors={colors} />
-                <DetailBar label="Company"       value={selectedRow.company}            colors={colors} />
-                <DetailBar label="Employee"      value={selectedRow.employeeName}       colors={colors} />
-                <DetailBar label="Patient Name"  value={selectedRow.patientName}        colors={colors} />
-                <DetailBar label="Issued Date"   value={selectedRow.issuedDate}         colors={colors} />
-                <DetailBar label="Folio Number"  value={selectedRow.folioNumber}        colors={colors} />
-                <DetailBar label="GOP Number"    value={selectedRow.gopNumber}          colors={colors} />
-                <DetailBar label="Policy No."    value={selectedRow.policyNumber}       colors={colors} />
-                <DetailBar label="Hospital"      value={selectedRow.hospital}           colors={colors} />
-                <DetailBar label="Service Type"  value={selectedRow.serviceType}        colors={colors} />
-                <DetailBar label="Admission"     value={selectedRow.admissionDate}      colors={colors} />
-                <DetailBar label="Discharge"     value={selectedRow.dischargeDate}      colors={colors} />
-                <View style={[s.amountSection, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-                  <DetailBar label="Total Amount" value={fmt(selectedRow.amount)}      colors={colors} accent={colors.primary} />
-                  <DetailBar label="Deduction"    value={fmt(selectedRow.deduction)}   colors={colors} accent="#EF4444" />
-                  <DetailBar label="Net Payable"  value={fmt(selectedRow.netPayable)}  colors={colors} accent="#10B981" />
+                <DetailBar label="Corporate"    value={selectedRow.corporate}     colors={colors} />
+                <DetailBar label="Company"      value={selectedRow.company}       colors={colors} />
+                <DetailBar label="Employee"     value={selectedRow.employeeName}  colors={colors} />
+                <DetailBar label="Patient"      value={selectedRow.patientName}   colors={colors} />
+                <DetailBar label="Issued"       value={selectedRow.issuedDate}    colors={colors} />
+                <DetailBar label="Folio No."    value={selectedRow.folioNumber}   colors={colors} />
+                <DetailBar label="GOP No."      value={selectedRow.gopNumber}     colors={colors} />
+                <DetailBar label="Policy No."   value={selectedRow.policyNumber}  colors={colors} />
+                <DetailBar label="Hospital"     value={selectedRow.hospital}      colors={colors} />
+                <DetailBar label="Service"      value={selectedRow.serviceType}   colors={colors} />
+                <DetailBar label="Admission"    value={selectedRow.admissionDate} colors={colors} />
+                <DetailBar label="Discharge"    value={selectedRow.dischargeDate} colors={colors} />
+                <View style={[s.amountSection, { backgroundColor: colors.surface, borderColor: BORDER }]}>
+                  <DetailBar label="Total"       value={fmt(selectedRow.amount)}     colors={colors} accent={PRIMARY}   />
+                  <DetailBar label="Deduction"   value={fmt(selectedRow.deduction)}  colors={colors} accent="#EF4444"  />
+                  <DetailBar label="Net Payable" value={fmt(selectedRow.netPayable)} colors={colors} accent="#10B981"  />
                 </View>
               </ScrollView>
             </View>
@@ -895,155 +1004,79 @@ function styles(colors: any, isDark: boolean) {
   return StyleSheet.create({
     safe: { flex: 1 },
 
-    // Header
-    header: {
-      flexDirection: "row", alignItems: "center",
-      paddingHorizontal: 16,
-      paddingTop: Platform.OS === "android" ? 14 : 8,
-      paddingBottom: 10, borderBottomWidth: 0.5, gap: 10,
-    },
-    backBtn:     { padding: 4 },
-    headerTitle: { flex: 1, fontSize: 18, fontWeight: "800" },
+    header:      { flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 14, paddingVertical: 12, borderBottomWidth: 1 },
+    backBox:     { width: 34, height: 34, borderRadius: 8, alignItems: "center", justifyContent: "center" },
+    headerTitle: { fontSize: 15, fontWeight: "700" },
+    headerSub:   { fontSize: 11, marginTop: 1 },
     exportBtn:   { flexDirection: "row", alignItems: "center", gap: 5, paddingHorizontal: 12, paddingVertical: 7, borderRadius: 10 },
     exportTxt:   { color: "#fff", fontSize: 12, fontWeight: "700" },
 
-    // Tabs
     tabRow: { flexDirection: "row", borderBottomWidth: 0.5 },
     tabBtn: { flex: 1, alignItems: "center", paddingVertical: 11, borderBottomWidth: 2.5, borderBottomColor: "transparent" },
     tabTxt: { fontSize: 13, fontWeight: "700" },
 
-    // Summary tab
-    pad:        { padding: 16, paddingBottom: 40 },
-    secTitle:   { fontSize: 15, fontWeight: "800", marginBottom: 12 },
-
-    // Overview title row with scroll hint
+    pad:              { padding: 16, paddingBottom: 40 },
+    secTitle:         { fontSize: 15, fontWeight: "800", marginBottom: 12 },
     overviewTitleRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: 0 },
     scrollHint:       { flexDirection: "row", alignItems: "center", gap: 2 },
     scrollHintTxt:    { fontSize: 10, fontWeight: "500" },
-    actionGrid: { flexDirection: "row", flexWrap: "wrap", gap: 12 },
-    actionCard: { width: "46%", borderRadius: 14, padding: 14, alignItems: "center", borderWidth: 1, gap: 8 },
-    actionIcon: { width: 44, height: 44, borderRadius: 12, alignItems: "center", justifyContent: "center" },
-    actionLabel:{ fontSize: 12, fontWeight: "700", textAlign: "center" },
+    actionGrid:       { flexDirection: "row", flexWrap: "wrap", gap: 12 },
+    actionCard:       { width: "46%", borderRadius: 14, padding: 14, alignItems: "center", borderWidth: 1, gap: 8 },
+    actionIcon:       { width: 44, height: 44, borderRadius: 12, alignItems: "center", justifyContent: "center" },
+    actionLabel:      { fontSize: 12, fontWeight: "700", textAlign: "center" },
 
-    // ── Inline filter bar (horizontal scroll) ──
-    filterBarScroll: { borderBottomWidth: 0.5, flexGrow: 0 },
-    filterBarContent: {
-      flexDirection: "row", alignItems: "center",
-      paddingHorizontal: 12, paddingVertical: 10, gap: 0,
-    },
-    filterDividerV: { width: 1, height: 38, backgroundColor: isDark ? "#1E293B" : "#E2E8F0", marginHorizontal: 10 },
-    filterField: { width: 140 },
-    filterFieldNarrow: { width: 110 },
-    filterFieldLabel: { fontSize: 9, fontWeight: "700", letterSpacing: 0.5, marginBottom: 4, textTransform: "uppercase" },
-    filterFieldInput: {
-      borderWidth: 1, borderRadius: 8,
-      paddingHorizontal: 9, paddingVertical: 7,
-      fontSize: 12,
-    },
-    clearFilterBtn: {
-      flexDirection: "row", alignItems: "center", gap: 4,
-      borderWidth: 1, borderRadius: 8,
-      paddingHorizontal: 10, paddingVertical: 7,
-      alignSelf: "flex-end",
-    },
-    clearFilterTxt: { fontSize: 11, fontWeight: "700", color: "#EF4444" },
+    searchBarRow:    { flexDirection: "row", alignItems: "center", paddingHorizontal: 12, paddingVertical: 8, gap: 8, borderBottomWidth: 0.5 },
+    searchWrap:      { flex: 1, flexDirection: "row", alignItems: "center", gap: 6, borderRadius: 8, paddingHorizontal: 9, paddingVertical: 6, borderWidth: 0.5 },
+    searchInput:     { flex: 1, fontSize: 12, padding: 0 },
+    filterIconBtn:   { width: 36, height: 36, borderRadius: 10, alignItems: "center", justifyContent: "center", borderWidth: 0.5, position: "relative" },
+    filterActiveDot: { position: "absolute", top: 5, right: 5, width: 6, height: 6, borderRadius: 3 },
 
-    // ── Search bar ──
-    searchBarRow: {
-      flexDirection: "row", alignItems: "center",
-      paddingHorizontal: 12, paddingVertical: 8, gap: 8, borderBottomWidth: 0.5,
-    },
-    searchWrap: {
-      flex: 1, flexDirection: "row", alignItems: "center", gap: 6,
-      borderRadius: 8, paddingHorizontal: 9, paddingVertical: 6, borderWidth: 0.5,
-    },
-    searchInput: { flex: 1, fontSize: 12, padding: 0 },
-    filterIconBtn: {
-      width: 36, height: 36, borderRadius: 10,
-      alignItems: "center", justifyContent: "center", borderWidth: 0.5, position: "relative",
-    },
-    filterActiveDot: {
-      position: "absolute", top: 5, right: 5,
-      width: 6, height: 6, borderRadius: 3,
-    },
-
-    // ── Record bar (below search, outside scroll) ──
-    recordBar: {
-      flexDirection: "row", alignItems: "center", justifyContent: "space-between",
-      paddingHorizontal: 12, paddingVertical: 8,
-      borderBottomWidth: 0.5,
-    },
+    recordBar:    { flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 12, paddingVertical: 8, borderBottomWidth: 0.5 },
     recordCount:  { fontSize: 11 },
     perPageRow:   { flexDirection: "row", alignItems: "center", gap: 4 },
     perPageLabel: { fontSize: 10, marginRight: 2 },
     perPageBtn:   { paddingHorizontal: 9, paddingVertical: 4, borderRadius: 6, borderWidth: 0.5 },
     perPageTxt:   { fontSize: 11, fontWeight: "700" },
 
-    // Empty state
     emptyState:  { alignItems: "center", paddingVertical: 50, gap: 10 },
     emptyTxt:    { fontSize: 14 },
     clearAllBtn: { borderWidth: 1, borderRadius: 8, paddingHorizontal: 16, paddingVertical: 8, marginTop: 4 },
     clearAllTxt: { fontSize: 13, fontWeight: "700" },
 
-    // Pagination
     pagination: { flexDirection: "row", justifyContent: "center", gap: 4, paddingTop: 8, flexWrap: "wrap" },
     pgBtn:    { minWidth: 40, height: 34, borderRadius: 8, borderWidth: 0.5, alignItems: "center", justifyContent: "center", paddingHorizontal: 8 },
     pgBtnTxt: { fontSize: 12, fontWeight: "700" },
 
-    // Corporate tab
     dateFilterRow: { flexDirection: "row", flexWrap: "wrap", gap: 10, padding: 12, borderRadius: 12, borderWidth: 0.5, marginBottom: 4 },
-    dateGroup:  { flex: 1, minWidth: 100 },
-    dateLabel:  { fontSize: 9, fontWeight: "700", letterSpacing: 0.5, marginBottom: 4 },
-    dateInput:  { borderWidth: 0.5, borderRadius: 8, paddingHorizontal: 9, paddingVertical: 6, fontSize: 12 },
-    resetBtn:   { borderWidth: 0.5, borderRadius: 8, paddingHorizontal: 12, paddingVertical: 6, alignSelf: "flex-end" },
-    resetTxt:   { fontSize: 12, fontWeight: "600" },
-    corpGrid:   { flexDirection: "row", gap: 10 },
+    dateGroup:     { flex: 1, minWidth: 100 },
+    dateLabel:     { fontSize: 9, fontWeight: "700", letterSpacing: 0.5, marginBottom: 4 },
+    dateInput:     { borderWidth: 0.5, borderRadius: 8, paddingHorizontal: 9, paddingVertical: 6, fontSize: 12 },
+    resetBtn:      { borderWidth: 0.5, borderRadius: 8, paddingHorizontal: 12, paddingVertical: 6, alignSelf: "flex-end" },
+    resetTxt:      { fontSize: 12, fontWeight: "600" },
+    corpGrid:      { flexDirection: "row", gap: 10 },
 
-    // Modal backdrop
-    modalBackdrop: {
-      position: "absolute", top: 0, left: 0, right: 0, bottom: 0,
-      backgroundColor: "rgba(0,0,0,0.45)",
-    },
+    modalBackdrop: { position: "absolute", top: 0, left: 0, right: 0, bottom: 0, backgroundColor: "rgba(0,0,0,0.45)" },
 
-    // Status filter sidebar
-    filterSidebar: {
-      position: "absolute", top: 0, right: 0, bottom: 0, width: 260,
-      paddingTop: Platform.OS === "android" ? 32 : 54,
-      shadowColor: "#000", shadowOffset: { width: -4, height: 0 },
-      shadowOpacity: 0.15, shadowRadius: 12, elevation: 20,
-    },
-    filterSidebarHeader: {
-      flexDirection: "row", alignItems: "center", justifyContent: "space-between",
-      paddingHorizontal: 16, paddingBottom: 12,
-    },
-    filterSidebarTitle: { fontSize: 17, fontWeight: "800" },
-    filterGroupLabel:   { fontSize: 10, fontWeight: "700", letterSpacing: 0.8, marginBottom: 8, marginTop: 4 },
-    filterSubLabel:     { fontSize: 9, fontWeight: "600", letterSpacing: 0.5, marginBottom: 4, textTransform: "uppercase" as const },
-    filterOption: {
-      flexDirection: "row" as const, alignItems: "center" as const, gap: 10,
-      borderRadius: 10, paddingHorizontal: 12, paddingVertical: 10, marginBottom: 6, borderWidth: 0.5,
-    },
-    filterOptionTxt:  { fontSize: 13, fontWeight: "600" as const, flex: 1 },
-    filterRadio:      { width: 18, height: 18, borderRadius: 9, borderWidth: 2, alignItems: "center" as const, justifyContent: "center" as const },
-    filterRadioFill:  { width: 8, height: 8, borderRadius: 4 },
-    filterDividerH:   { height: 1, marginVertical: 14 },
-    sidebarSelectWrap:{ borderRadius: 10, borderWidth: 0.5, overflow: "hidden" as const, marginBottom: 4 },
-    sidebarInput:     { borderWidth: 1, borderRadius: 8, paddingHorizontal: 10, paddingVertical: 9, fontSize: 12, marginBottom: 4 },
-    dateRangeRow:     { flexDirection: "row" as const, gap: 0 },
-    filterFooter:     { flexDirection: "row" as const, gap: 10, padding: 16, borderTopWidth: 0.5 },
-    filterClearBtn:   { flex: 1, borderWidth: 1, borderRadius: 12, alignItems: "center" as const, paddingVertical: 12 },
-    filterClearTxt:   { fontSize: 13, fontWeight: "700" as const },
-    filterApplyBtn:   { flex: 1, borderRadius: 12, alignItems: "center" as const, paddingVertical: 12 },
-    filterApplyTxt:   { fontSize: 13, fontWeight: "700" as const, color: "#fff" },
+    filterSidebar:       { position: "absolute", top: 0, right: 0, bottom: 0, width: 260, paddingTop: Platform.OS === "android" ? 32 : 54, shadowColor: "#000", shadowOffset: { width: -4, height: 0 }, shadowOpacity: 0.15, shadowRadius: 12, elevation: 20 },
+    filterSidebarHeader: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 16, paddingBottom: 12 },
+    filterSidebarTitle:  { fontSize: 17, fontWeight: "800" },
+    filterGroupLabel:    { fontSize: 10, fontWeight: "700", letterSpacing: 0.8, marginBottom: 8, marginTop: 4 },
+    filterSubLabel:      { fontSize: 9, fontWeight: "600", letterSpacing: 0.5, marginBottom: 4, textTransform: "uppercase" as const },
+    filterOption:        { flexDirection: "row" as const, alignItems: "center" as const, gap: 10, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 10, marginBottom: 6, borderWidth: 0.5 },
+    filterOptionTxt:     { fontSize: 13, fontWeight: "600" as const, flex: 1 },
+    filterRadio:         { width: 18, height: 18, borderRadius: 9, borderWidth: 2, alignItems: "center" as const, justifyContent: "center" as const },
+    filterRadioFill:     { width: 8, height: 8, borderRadius: 4 },
+    filterDividerH:      { height: 1, marginVertical: 14 },
+    sidebarSelectWrap:   { borderRadius: 10, borderWidth: 0.5, overflow: "hidden" as const, marginBottom: 4 },
+    sidebarInput:        { borderWidth: 1, borderRadius: 8, paddingHorizontal: 10, paddingVertical: 9, fontSize: 12, marginBottom: 4 },
+    dateRangeRow:        { flexDirection: "row" as const, gap: 0 },
+    filterFooter:        { flexDirection: "row" as const, gap: 10, padding: 16, borderTopWidth: 0.5 },
+    filterClearBtn:      { flex: 1, borderWidth: 1, borderRadius: 12, alignItems: "center" as const, paddingVertical: 12 },
+    filterClearTxt:      { fontSize: 13, fontWeight: "700" as const },
+    filterApplyBtn:      { flex: 1, borderRadius: 12, alignItems: "center" as const, paddingVertical: 12 },
+    filterApplyTxt:      { fontSize: 13, fontWeight: "700" as const, color: "#fff" },
 
-    // Detail bottom sheet
-    detailSheet: {
-      position: "absolute", left: 0, right: 0, bottom: 0,
-      borderTopLeftRadius: 24, borderTopRightRadius: 24,
-      maxHeight: "82%",
-      shadowColor: "#000", shadowOffset: { width: 0, height: -4 },
-      shadowOpacity: 0.15, shadowRadius: 12, elevation: 20,
-    },
+    detailSheet:  { position: "absolute", left: 0, right: 0, bottom: 0, borderTopLeftRadius: 24, borderTopRightRadius: 24, maxHeight: "82%", shadowColor: "#000", shadowOffset: { width: 0, height: -4 }, shadowOpacity: 0.15, shadowRadius: 12, elevation: 20 },
     sheetHandle:  { width: 40, height: 4, borderRadius: 2, alignSelf: "center", marginTop: 10, marginBottom: 6 },
     detailHeader: { flexDirection: "row", alignItems: "center", paddingHorizontal: 16, paddingBottom: 10, gap: 8 },
     detailTitle:  { fontSize: 15, fontWeight: "800" },

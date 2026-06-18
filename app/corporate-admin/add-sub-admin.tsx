@@ -1,4 +1,7 @@
-import React, { useState } from "react";
+// app/corporate/AddSubAdminScreen.tsx
+import Ionicons from "react-native-vector-icons/Ionicons";
+import AsyncStorage from "@react-native-async-storage/async-storage";
+import React, { useEffect, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -12,421 +15,444 @@ import {
   TouchableOpacity,
   View,
 } from "react-native";
-import Ionicons from "react-native-vector-icons/Ionicons";
-import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useNavigation } from "@react-navigation/native";
-import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
-import type { RootStackParamList } from "../../navigation/types";
-import { useThemeLanguage } from "../../context/LangContext";
+import { useLang } from "../../context/LangContext";
 
-const BASE_URL = "http://68.178.167.169/fdh";
-const API_VER  = "v1";
+const API_BASE = "http://68.178.167.169/fdh";
 
-const ROLES = [
-  { label: "Select Role", value: "" },
-  { label: "Sub Admin",   value: "SubAdmin" },
-  { label: "Admin",       value: "Admin" },
-];
+// ─── Header (matches Hospital Groups style) ───────────────────────────────────
+function ScreenHeader({ title, subtitle, onBack, colors }: {
+  title: string; subtitle: string; onBack: () => void; colors: any;
+}) {
+  return (
+    <View style={[hdr.wrapper, {
+      backgroundColor: colors.background,
+      borderBottomColor: colors.border,
+    }]}>
+      <TouchableOpacity
+        onPress={onBack}
+        style={[hdr.backBtn, {
+          borderColor: colors.border,
+          backgroundColor: colors.card ?? "#fff",
+        }]}
+      >
+        <Ionicons name="arrow-back" size={20} color={colors.primary} />
+      </TouchableOpacity>
+      <View style={hdr.textBox}>
+        <Text style={[hdr.title, { color: colors.text }]}>{title}</Text>
+        <Text style={[hdr.subtitle, { color: colors.textMuted }]}>{subtitle}</Text>
+      </View>
+    </View>
+  );
+}
+const hdr = StyleSheet.create({
+  wrapper: {
+    flexDirection: "row",
+    alignItems: "center",
+    paddingHorizontal: 16,
+    paddingTop: Platform.OS === "android" ? 44 : 14,
+    paddingBottom: 14,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+  },
+  backBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: 10,
+    borderWidth: 1,
+    alignItems: "center",
+    justifyContent: "center",
+    marginRight: 12,
+  },
+  textBox:  { flex: 1 },
+  title:    { fontSize: 20, fontWeight: "800" },
+  subtitle: { fontSize: 12, marginTop: 2 },
+});
 
-type Field = {
-  key: string;
-  label: string;
-  placeholder: string;
-  half?: boolean;
-  secure?: boolean;
-  keyboard?: "default" | "email-address" | "numeric" | "phone-pad";
-};
+// ─── Role Picker (simple modal-less dropdown) ─────────────────────────────────
+const ROLES = ["Sub Admin", "Medical Officer", "Finance Officer", "HR Manager"];
 
-const FIELDS: Field[] = [
-  { key: "fullName",        label: "Full Name",        placeholder: "Enter full name",              keyboard: "default" },
-  { key: "email",           label: "Email",            placeholder: "Enter email address",          keyboard: "email-address", half: true },
-  { key: "mobileNumber",   label: "Mobile Number",    placeholder: "Enter 11-digit mobile number", keyboard: "phone-pad",     half: true },
-  { key: "cnic",            label: "CNIC",             placeholder: "Enter CNIC number",            keyboard: "numeric",       half: true },
-  { key: "country",         label: "Country",          placeholder: "Pakistan",                     keyboard: "default",       half: true },
-  { key: "password",        label: "Password",         placeholder: "Enter password",               secure: true,              half: true },
-  { key: "confirmPassword", label: "Confirm Password", placeholder: "Re-enter password",            secure: true,              half: true },
-];
+function RolePicker({ value, onChange, colors }: {
+  value: string; onChange: (v: string) => void; colors: any;
+}) {
+  const [open, setOpen] = useState(false);
+  return (
+    <View>
+      <TouchableOpacity
+        style={[rp.trigger, {
+          backgroundColor: colors.inputBg ?? "#f9fafb",
+          borderColor: open ? colors.primary : colors.border,
+        }]}
+        onPress={() => setOpen(!open)}
+        activeOpacity={0.8}
+      >
+        <Text style={[rp.triggerText, { color: value ? colors.inputText : colors.placeholder }]}>
+          {value || "Select Role"}
+        </Text>
+        <Ionicons
+          name={open ? "chevron-up" : "chevron-down"}
+          size={18}
+          color={colors.textMuted}
+        />
+      </TouchableOpacity>
 
-type FormData = { [key: string]: string };
-type Errors   = { [key: string]: string };
+      {open && (
+        <View style={[rp.dropdown, {
+          backgroundColor: colors.card ?? "#fff",
+          borderColor: colors.border,
+          shadowColor: "#000",
+        }]}>
+          {ROLES.map((role) => (
+            <TouchableOpacity
+              key={role}
+              style={[rp.option, {
+                backgroundColor: value === role
+                  ? (colors.primary + "12")
+                  : "transparent",
+              }]}
+              onPress={() => { onChange(role); setOpen(false); }}
+            >
+              <Text style={[rp.optionText, {
+                color: value === role ? colors.primary : colors.text,
+                fontWeight: value === role ? "700" : "400",
+              }]}>
+                {role}
+              </Text>
+              {value === role && (
+                <Ionicons name="checkmark" size={16} color={colors.primary} />
+              )}
+            </TouchableOpacity>
+          ))}
+        </View>
+      )}
+    </View>
+  );
+}
+const rp = StyleSheet.create({
+  trigger: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    borderRadius: 10,
+    borderWidth: 1,
+    paddingHorizontal: 14,
+    paddingVertical: 14,
+  },
+  triggerText: { fontSize: 14 },
+  dropdown: {
+    borderRadius: 10,
+    borderWidth: 1,
+    marginTop: 4,
+    overflow: "hidden",
+    elevation: 4,
+    shadowOpacity: 0.08,
+    shadowRadius: 8,
+    shadowOffset: { width: 0, height: 4 },
+    zIndex: 99,
+  },
+  option: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    paddingHorizontal: 14,
+    paddingVertical: 13,
+  },
+  optionText: { fontSize: 14 },
+});
 
-export default function AddSubAdmin() {
-  type NavProp = NativeStackNavigationProp<RootStackParamList>;
-  const navigation = useNavigation<NavProp>();
-  const { colors } = useThemeLanguage();
+// ─── Field ────────────────────────────────────────────────────────────────────
+function Field({ label, value, onChange, placeholder, keyboardType, secureTextEntry, colors, rightIcon }: {
+  label: string; value: string; onChange: (v: string) => void;
+  placeholder: string; keyboardType?: any; secureTextEntry?: boolean;
+  colors: any; rightIcon?: React.ReactNode;
+}) {
+  return (
+    <View style={f.wrapper}>
+      <Text style={[f.label, { color: colors.textMuted }]}>{label}</Text>
+      <View style={{ position: "relative" }}>
+        <TextInput
+          style={[f.input, {
+            backgroundColor: colors.inputBg ?? "#f9fafb",
+            borderColor: colors.border,
+            color: colors.inputText,
+            paddingRight: rightIcon ? 46 : 14,
+          }]}
+          value={value}
+          onChangeText={onChange}
+          placeholder={placeholder}
+          placeholderTextColor={colors.placeholder}
+          keyboardType={keyboardType ?? "default"}
+          secureTextEntry={secureTextEntry}
+          autoCapitalize="none"
+        />
+        {rightIcon && (
+          <View style={f.rightIcon}>{rightIcon}</View>
+        )}
+      </View>
+    </View>
+  );
+}
+const f = StyleSheet.create({
+  wrapper:   { flex: 1 },
+  label:     { fontSize: 12, fontWeight: "700", marginBottom: 6, letterSpacing: 0.3 },
+  input:     { borderRadius: 10, borderWidth: 1, paddingHorizontal: 14, paddingVertical: 13, fontSize: 14 },
+  rightIcon: { position: "absolute", right: 14, top: 0, bottom: 0, justifyContent: "center" },
+});
 
-  const [role,        setRole]        = useState("");
-  const [roleOpen,    setRoleOpen]    = useState(false);
-  const [isNewUser,   setIsNewUser]   = useState(true);
-  const [form,        setForm]        = useState<FormData>({
-    fullName: "", email: "", mobileNumber: "",
-    cnic: "", country: "Pakistan", password: "", confirmPassword: "",
-  });
-  const [errors,      setErrors]      = useState<Errors>({});
-  const [showPass,    setShowPass]    = useState(false);
-  const [showConfirm, setShowConfirm] = useState(false);
-  const [loading,     setLoading]     = useState(false);
+// ─── Two-column row helper ────────────────────────────────────────────────────
+function Row({ children }: { children: React.ReactNode }) {
+  return <View style={{ flexDirection: "row", gap: 12, marginBottom: 14 }}>{children}</View>;
+}
 
-  // ── Validation ─────────────────────────────────────────────────────────────
-  function validate(): boolean {
-    const e: Errors = {};
-    if (!role)                                  e.role            = "This field is required";
-    if (!form.fullName.trim())                  e.fullName        = "Full name is required";
-    if (!form.email.includes("@"))              e.email           = "Valid email is required";
-    if (form.mobileNumber.length < 10)          e.mobileNumber    = "Enter a valid mobile number";
-    if (form.cnic.length < 13)                  e.cnic            = "Enter a valid CNIC number";
-    if (!form.country.trim())                   e.country         = "Country is required";
-    if (isNewUser) {
-      if (form.password.length < 6)             e.password        = "Min 6 characters";
-      if (form.password !== form.confirmPassword) e.confirmPassword = "Passwords do not match";
+// ─── Checkbox ─────────────────────────────────────────────────────────────────
+function Checkbox({ checked, onToggle, label, colors }: {
+  checked: boolean; onToggle: () => void; label: string; colors: any;
+}) {
+  return (
+    <TouchableOpacity
+      style={cb.row}
+      onPress={onToggle}
+      activeOpacity={0.7}
+    >
+      <View style={[cb.box, {
+        backgroundColor: checked ? colors.primary : "transparent",
+        borderColor: checked ? colors.primary : colors.border,
+      }]}>
+        {checked && <Ionicons name="checkmark" size={13} color="#fff" />}
+      </View>
+      <Text style={[cb.label, { color: colors.text }]}>{label}</Text>
+    </TouchableOpacity>
+  );
+}
+const cb = StyleSheet.create({
+  row:   { flexDirection: "row", alignItems: "center", gap: 10 },
+  box:   { width: 20, height: 20, borderRadius: 5, borderWidth: 1.5, alignItems: "center", justifyContent: "center" },
+  label: { fontSize: 14 },
+});
+
+// ─── Main Screen ──────────────────────────────────────────────────────────────
+export default function AddSubAdminScreen() {
+  const navigation = useNavigation<any>();
+  const { colors } = useLang();
+
+  const [role,          setRole]          = useState("");
+  const [isNewUser,     setIsNewUser]     = useState(true);
+  const [fullName,      setFullName]      = useState("");
+  const [email,         setEmail]         = useState("");
+  const [phone,         setPhone]         = useState("");
+  const [cnic,          setCnic]          = useState("");
+  const [country,       setCountry]       = useState("Pakistan");
+  const [password,      setPassword]      = useState("");
+  const [confirmPass,   setConfirmPass]   = useState("");
+  const [showPass,      setShowPass]      = useState(false);
+  const [showConfirm,   setShowConfirm]   = useState(false);
+  const [loading,       setLoading]       = useState(false);
+  const [orgFhirId,     setOrgFhirId]     = useState<string | null>(null);
+  const [loadingOrg,    setLoadingOrg]    = useState(true);
+
+  // Guard against "GO_BACK was not handled by any navigator" — this fires
+  // when the screen has no previous screen in its own stack (e.g. it was
+  // reached via navigation.reset(), or it's the first screen pushed).
+  // Falls back to a known route instead of silently failing.
+  const goBackSafe = () => {
+    if (navigation.canGoBack()) {
+      navigation.goBack();
+    } else {
+      navigation.navigate("CorporateAdminHome");
     }
-    setErrors(e);
-    return Object.keys(e).length === 0;
-  }
+  };
 
-  // ── Submit ──────────────────────────────────────────────────────────────────
-  async function handleRegister() {
-    if (!validate()) return;
-    setLoading(true);
+  useEffect(() => {
+    (async () => {
+      try {
+        const token = await AsyncStorage.getItem("fdh_access_token");
+        const res   = await fetch(`${API_BASE}/api/v1/Corporate/me/employee-details`, {
+          headers: { Authorization: `Bearer ${token}`, Accept: "application/json" },
+        });
+        const json  = await res.json();
+        const id    = json?.data?.fhirOrganizationId ?? json?.data?.organizationFhirId ?? null;
+        setOrgFhirId(id);
+      } catch (e) {
+        console.warn("Could not fetch org fhir id:", e);
+      } finally {
+        setLoadingOrg(false);
+      }
+    })();
+  }, []);
+
+  const handleSubmit = async () => {
+    if (!role || !fullName.trim() || !email.trim() || !password.trim()) {
+      Alert.alert("Missing Fields", "Please fill in all required fields.");
+      return;
+    }
+    if (password !== confirmPass) {
+      Alert.alert("Password Mismatch", "Password and Confirm Password do not match.");
+      return;
+    }
+    if (!orgFhirId) {
+      Alert.alert("Error", "Organization ID not found. Please try again.");
+      return;
+    }
+    const [firstName, ...rest] = fullName.trim().split(" ");
+    const lastName = rest.join(" ");
+
     try {
-      const [token, appId] = await Promise.all([
-        AsyncStorage.getItem("fdh_access_token"),
-        AsyncStorage.getItem("fdh_application_id"),
-      ]);
-      if (!token) { Alert.alert("Error", "Not authenticated."); return; }
-
-      const body: Record<string, any> = {
-        role,
-        isNewUser,
-        fullName:     form.fullName.trim(),
-        email:        form.email.trim(),
-        mobileNumber: form.mobileNumber.trim(),
-        cnic:         form.cnic.trim(),
-        country:      form.country.trim(),
-      };
-      if (isNewUser) {
-        body.password        = form.password;
-        body.confirmPassword = form.confirmPassword;
+      setLoading(true);
+      const token = await AsyncStorage.getItem("fdh_access_token");
+      const res   = await fetch(`${API_BASE}/api/v1/Corporate/${orgFhirId}/sub-admins`, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${token}`,
+          "Content-Type": "application/json",
+          Accept: "application/json",
+        },
+        body: JSON.stringify({
+          role, cnic: cnic.trim(), firstName, lastName,
+          email: email.trim(), phone: phone.trim(),
+          password: password.trim(), country: country.trim(),
+        }),
+      });
+      const json = await res.json();
+      if (res.ok) {
+        Alert.alert("Success", json?.message ?? "Sub Admin registered successfully.", [
+          { text: "OK", onPress: goBackSafe },
+        ]);
+      } else {
+        Alert.alert("Failed", json?.message ?? "Could not register sub admin.");
       }
-
-      const res = await fetch(
-        `${BASE_URL}/api/${API_VER}/SystemAdmin/register-sub-admin`,
-        {
-          method: "POST",
-          headers: {
-            Authorization:  `Bearer ${token}`,
-            "Content-Type": "application/json",
-            Accept:         "application/json",
-            ApplicationId:  appId ?? "1",
-          },
-          body: JSON.stringify(body),
-        }
-      );
-
-      const text = await res.text();
-      if (!res.ok) {
-        const msg = (() => { try { return JSON.parse(text)?.message ?? text; } catch { return text; } })();
-        Alert.alert("Registration Failed", msg);
-        return;
-      }
-
-      Alert.alert("Success", "Sub-admin registered successfully!", [
-        { text: "OK", onPress: () => navigation.goBack() },
-      ]);
-    } catch (err) {
-      console.warn("addSubAdmin:", err);
-      Alert.alert("Error", "Something went wrong. Please try again.");
+    } catch (e: any) {
+      Alert.alert("Error", e?.message ?? "Network error.");
     } finally {
       setLoading(false);
     }
-  }
-
-  function setField(key: string, val: string) {
-    setForm((prev) => ({ ...prev, [key]: val }));
-    if (errors[key]) setErrors((prev) => { const e = { ...prev }; delete e[key]; return e; });
-  }
-
-  const s = makeStyles(colors);
-
-  // ── Role dropdown ───────────────────────────────────────────────────────────
-  const selectedRole = ROLES.find((r) => r.value === role)?.label ?? "Select Role";
+  };
 
   return (
-    <SafeAreaView style={s.safe}>
+    <SafeAreaView style={{ flex: 1, backgroundColor: colors.background }}>
 
-      {/* Top Bar */}
-      <View style={s.topBar}>
-        <TouchableOpacity style={s.backBtn} onPress={() => navigation.goBack()}>
-          <Ionicons name="arrow-back" size={20} color={colors.primary} />
-        </TouchableOpacity>
-        <Text style={s.topBarTitle}>Register New Admin / Sub Admin</Text>
-      </View>
+      {/* Header — Hospital Groups style */}
+      <ScreenHeader
+        title="Add Sub Admin"
+        subtitle="Register a new admin or sub admin"
+        onBack={goBackSafe}
+        colors={colors}
+      />
 
-      <KeyboardAvoidingView
-        style={{ flex: 1 }}
-        behavior={Platform.OS === "ios" ? "padding" : undefined}
-      >
-        <ScrollView
-          contentContainerStyle={s.scroll}
-          keyboardShouldPersistTaps="handled"
-          showsVerticalScrollIndicator={false}
+      {loadingOrg ? (
+        <ActivityIndicator color={colors.primary} size="large" style={{ flex: 1 }} />
+      ) : (
+        <KeyboardAvoidingView
+          behavior={Platform.OS === "ios" ? "padding" : undefined}
+          style={{ flex: 1 }}
         >
-          <View style={s.card}>
+          <ScrollView
+            contentContainerStyle={{ padding: 16, paddingBottom: 48 }}
+            keyboardShouldPersistTaps="handled"
+            showsVerticalScrollIndicator={false}
+          >
 
-            {/* Card Title */}
-            <Text style={s.cardTitle}>Register New Admin / Sub Admin</Text>
-            <View style={[s.divider, { backgroundColor: colors.border }]} />
+            {/* Card */}
+            <View style={[s.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
+              <Text style={[s.cardTitle, { color: colors.text }]}>
+                Register New Admin / Sub Admin
+              </Text>
+              <View style={[s.divider, { backgroundColor: colors.border }]} />
 
-            {/* ── Role ── */}
-            <View style={s.fieldBlock}>
-              <Text style={s.label}>Role <Text style={s.required}>*</Text></Text>
-              <TouchableOpacity
-                style={[
-                  s.dropdown,
-                  { borderColor: errors.role ? "#EF4444" : colors.border },
-                ]}
-                onPress={() => setRoleOpen((v) => !v)}
-                activeOpacity={0.8}
-              >
-                <Text style={[s.dropdownText, !role && { color: colors.placeholder }]}>
-                  {selectedRole}
-                </Text>
-                <Ionicons
-                  name={roleOpen ? "chevron-up" : "chevron-down"}
-                  size={16}
-                  color={colors.textMuted}
+              {/* Role */}
+              <View style={{ marginBottom: 14 }}>
+                <Text style={[f.label, { color: colors.textMuted, marginBottom: 6 }]}>Role *</Text>
+                <RolePicker value={role} onChange={setRole} colors={colors} />
+              </View>
+
+              {/* Is new user checkbox */}
+              <View style={{ marginBottom: 18 }}>
+                <Checkbox
+                  checked={isNewUser}
+                  onToggle={() => setIsNewUser(!isNewUser)}
+                  label="This is a new user"
+                  colors={colors}
                 />
-              </TouchableOpacity>
-              {roleOpen && (
-                <View style={[s.dropdownMenu, { backgroundColor: colors.card, borderColor: colors.border }]}>
-                  {ROLES.filter((r) => r.value !== "").map((r) => (
-                    <TouchableOpacity
-                      key={r.value}
-                      style={[s.dropdownItem, role === r.value && { backgroundColor: colors.primaryLight }]}
-                      onPress={() => { setRole(r.value); setRoleOpen(false); if (errors.role) setErrors((p) => { const e = { ...p }; delete e.role; return e; }); }}
-                    >
-                      <Text style={[s.dropdownItemText, { color: role === r.value ? colors.primary : colors.text }]}>
-                        {r.label}
-                      </Text>
+              </View>
+
+              {/* Full Name */}
+              <View style={{ marginBottom: 14 }}>
+                <Field
+                  label="Full Name *"
+                  value={fullName}
+                  onChange={setFullName}
+                  placeholder="Enter full name"
+                  colors={colors}
+                />
+              </View>
+
+              {/* Email + Phone */}
+              <Row>
+                <Field label="Email *"         value={email} onChange={setEmail} placeholder="Enter email address"        keyboardType="email-address" colors={colors} />
+                <Field label="Mobile Number *" value={phone} onChange={setPhone} placeholder="Enter 11-digit number"      keyboardType="phone-pad"     colors={colors} />
+              </Row>
+
+              {/* CNIC + Country */}
+              <Row>
+                <Field label="CNIC *"    value={cnic}    onChange={setCnic}    placeholder="Enter CNIC number" keyboardType="number-pad" colors={colors} />
+                <Field label="Country *" value={country} onChange={setCountry} placeholder="Country"           colors={colors} />
+              </Row>
+
+              {/* Password + Confirm */}
+              <Row>
+                <Field
+                  label="Password *"
+                  value={password}
+                  onChange={setPassword}
+                  placeholder="Enter password"
+                  secureTextEntry={!showPass}
+                  colors={colors}
+                  rightIcon={
+                    <TouchableOpacity onPress={() => setShowPass(!showPass)}>
+                      <Ionicons name={showPass ? "eye-outline" : "eye-off-outline"} size={20} color={colors.textMuted} />
                     </TouchableOpacity>
-                  ))}
-                </View>
-              )}
-              {errors.role ? <Text style={s.errorText}>{errors.role}</Text> : null}
+                  }
+                />
+                <Field
+                  label="Confirm Password *"
+                  value={confirmPass}
+                  onChange={setConfirmPass}
+                  placeholder="Re-enter password"
+                  secureTextEntry={!showConfirm}
+                  colors={colors}
+                  rightIcon={
+                    <TouchableOpacity onPress={() => setShowConfirm(!showConfirm)}>
+                      <Ionicons name={showConfirm ? "eye-outline" : "eye-off-outline"} size={20} color={colors.textMuted} />
+                    </TouchableOpacity>
+                  }
+                />
+              </Row>
+
+              {/* Register Button */}
+              <TouchableOpacity
+                style={[s.submitBtn, {
+                  backgroundColor: colors.primary,
+                  opacity: loading ? 0.7 : 1,
+                }]}
+                onPress={handleSubmit}
+                disabled={loading}
+              >
+                {loading
+                  ? <ActivityIndicator color="#fff" />
+                  : <Text style={s.submitTxt}>Register</Text>
+                }
+              </TouchableOpacity>
             </View>
 
-            {/* ── Is New User checkbox ── */}
-            <TouchableOpacity
-              style={s.checkRow}
-              onPress={() => setIsNewUser((v) => !v)}
-              activeOpacity={0.7}
-            >
-              <View style={[s.checkbox, isNewUser && { backgroundColor: colors.primary, borderColor: colors.primary }]}>
-                {isNewUser && <Ionicons name="checkmark" size={12} color="#fff" />}
-              </View>
-              <Text style={s.checkLabel}>This is a new user</Text>
-            </TouchableOpacity>
-
-            {/* ── Full Name (full width) ── */}
-            <View style={s.fieldBlock}>
-              <Text style={s.label}>Full Name <Text style={s.required}>*</Text></Text>
-              <TextInput
-                style={[s.input, errors.fullName && s.inputError]}
-                placeholder="Enter full name"
-                placeholderTextColor={colors.placeholder}
-                value={form.fullName}
-                onChangeText={(v) => setField("fullName", v)}
-              />
-              {errors.fullName ? <Text style={s.errorText}>{errors.fullName}</Text> : null}
-            </View>
-
-            {/* ── Two-column rows ── */}
-            {[
-              [
-                { key: "email",         label: "Email",         placeholder: "Enter email address",          keyboard: "email-address" as const, secure: false },
-                { key: "mobileNumber",  label: "Mobile Number", placeholder: "Enter 11-digit mobile number", keyboard: "phone-pad"     as const, secure: false },
-              ],
-              [
-                { key: "cnic",    label: "CNIC",    placeholder: "Enter CNIC number", keyboard: "numeric"  as const, secure: false },
-                { key: "country", label: "Country", placeholder: "Pakistan",           keyboard: "default"  as const, secure: false },
-              ],
-              ...(isNewUser ? [[
-                { key: "password",        label: "Password",         placeholder: "Enter password",   keyboard: "default" as const, secure: true  },
-                { key: "confirmPassword", label: "Confirm Password", placeholder: "Re-enter password", keyboard: "default" as const, secure: true  },
-              ]] : []),
-            ].map((pair, pi) => (
-              <View key={pi} style={s.row}>
-                {pair.map((f) => {
-                  const isPass    = f.key === "password";
-                  const isConfirm = f.key === "confirmPassword";
-                  const hidden    = f.secure ? (isPass ? !showPass : !showConfirm) : false;
-                  return (
-                    <View key={f.key} style={s.halfField}>
-                      <Text style={s.label}>{f.label} <Text style={s.required}>*</Text></Text>
-                      <View style={[s.inputWrap, errors[f.key] && s.inputWrapError]}>
-                        <TextInput
-                          style={s.inputInner}
-                          placeholder={f.placeholder}
-                          placeholderTextColor={colors.placeholder}
-                          value={form[f.key]}
-                          onChangeText={(v) => setField(f.key, v)}
-                          keyboardType={f.keyboard}
-                          secureTextEntry={hidden}
-                          autoCapitalize="none"
-                        />
-                        {f.secure && (
-                          <TouchableOpacity
-                            onPress={() => isPass ? setShowPass((v) => !v) : setShowConfirm((v) => !v)}
-                          >
-                            <Ionicons
-                              name={hidden ? "eye-off-outline" : "eye-outline"}
-                              size={16}
-                              color={colors.textMuted}
-                            />
-                          </TouchableOpacity>
-                        )}
-                      </View>
-                      {errors[f.key] ? <Text style={s.errorText}>{errors[f.key]}</Text> : null}
-                    </View>
-                  );
-                })}
-              </View>
-            ))}
-
-            {/* ── Register Button ── */}
-            <TouchableOpacity
-              style={[s.registerBtn, loading && { opacity: 0.7 }]}
-              onPress={handleRegister}
-              disabled={loading}
-              activeOpacity={0.85}
-            >
-              {loading
-                ? <ActivityIndicator size="small" color="#fff" />
-                : <Text style={s.registerBtnText}>Register</Text>
-              }
-            </TouchableOpacity>
-
-          </View>
-        </ScrollView>
-      </KeyboardAvoidingView>
+          </ScrollView>
+        </KeyboardAvoidingView>
+      )}
     </SafeAreaView>
   );
 }
 
-// ── Styles ─────────────────────────────────────────────────────────────────────
-function makeStyles(colors: any) {
-  return StyleSheet.create({
-    safe:       { flex: 1, backgroundColor: colors.background ?? "#F5F7FA" },
-
-    topBar: {
-      flexDirection: "row",
-      alignItems: "center",
-      paddingHorizontal: 12,
-      paddingVertical: 12,
-      backgroundColor: colors.topBar ?? colors.surface,
-      borderBottomWidth: 1,
-      borderBottomColor: colors.border,
-      gap: 10,
-    },
-    backBtn: {
-      width: 34, height: 34, borderRadius: 8,
-      backgroundColor: colors.primaryLight,
-      alignItems: "center", justifyContent: "center",
-    },
-    topBarTitle: { fontSize: 15, fontWeight: "700", color: colors.text, flex: 1 },
-
-    scroll: { padding: 16, paddingBottom: 40 },
-
-    card: {
-      backgroundColor: colors.card ?? "#fff",
-      borderRadius: 12,
-      borderWidth: 1,
-      borderColor: colors.border,
-      padding: 20,
-    },
-    cardTitle: { fontSize: 17, fontWeight: "700", color: colors.text, marginBottom: 14 },
-    divider:   { height: 1, marginBottom: 20 },
-
-    // ── Fields
-    fieldBlock: { marginBottom: 16 },
-    label:      { fontSize: 13, fontWeight: "600", color: colors.text, marginBottom: 6 },
-    required:   { color: "#EF4444" },
-
-    input: {
-      borderWidth: 1,
-      borderColor: colors.border,
-      borderRadius: 6,
-      paddingHorizontal: 12,
-      paddingVertical: Platform.OS === "ios" ? 12 : 9,
-      fontSize: 13,
-      color: colors.text,
-      backgroundColor: colors.inputBg ?? colors.surface,
-    },
-    inputError: { borderColor: "#EF4444" },
-
-    inputWrap: {
-      flexDirection: "row",
-      alignItems: "center",
-      borderWidth: 1,
-      borderColor: colors.border,
-      borderRadius: 6,
-      paddingHorizontal: 12,
-      paddingVertical: Platform.OS === "ios" ? 12 : 9,
-      backgroundColor: colors.inputBg ?? colors.surface,
-    },
-    inputWrapError: { borderColor: "#EF4444" },
-    inputInner: { flex: 1, fontSize: 13, color: colors.text, padding: 0 },
-
-    errorText: { fontSize: 11, color: "#EF4444", marginTop: 4 },
-
-    // ── Dropdown
-    dropdown: {
-      flexDirection: "row",
-      alignItems: "center",
-      justifyContent: "space-between",
-      borderWidth: 1,
-      borderRadius: 6,
-      paddingHorizontal: 12,
-      paddingVertical: Platform.OS === "ios" ? 13 : 10,
-      backgroundColor: colors.inputBg ?? colors.surface,
-    },
-    dropdownText: { fontSize: 13, color: colors.text },
-    dropdownMenu: {
-      borderWidth: 1,
-      borderRadius: 8,
-      marginTop: 4,
-      overflow: "hidden",
-      elevation: 4,
-      shadowColor: "#000",
-      shadowOffset: { width: 0, height: 2 },
-      shadowOpacity: 0.1,
-      shadowRadius: 6,
-      zIndex: 999,
-    },
-    dropdownItem:     { paddingHorizontal: 14, paddingVertical: 12 },
-    dropdownItemText: { fontSize: 13 },
-
-    // ── Checkbox
-    checkRow:  { flexDirection: "row", alignItems: "center", marginBottom: 18, gap: 10 },
-    checkbox: {
-      width: 18, height: 18, borderRadius: 4,
-      borderWidth: 2, borderColor: colors.border,
-      alignItems: "center", justifyContent: "center",
-    },
-    checkLabel: { fontSize: 13, color: colors.text },
-
-    // ── Two-column row
-    row:       { flexDirection: "row", gap: 12, marginBottom: 16 },
-    halfField: { flex: 1 },
-
-    // ── Register button
-    registerBtn: {
-      backgroundColor: "#6B7280",
-      borderRadius: 6,
-      paddingVertical: 14,
-      alignItems: "center",
-      marginTop: 8,
-    },
-    registerBtnText: { color: "#fff", fontSize: 15, fontWeight: "700" },
-  });
-}
+const s = StyleSheet.create({
+  card:      { borderRadius: 16, borderWidth: 1, padding: 20, marginBottom: 16 },
+  cardTitle: { fontSize: 18, fontWeight: "800", marginBottom: 14 },
+  divider:   { height: StyleSheet.hairlineWidth, marginBottom: 20 },
+  submitBtn: { borderRadius: 12, paddingVertical: 16, alignItems: "center", marginTop: 8 },
+  submitTxt: { color: "#fff", fontWeight: "800", fontSize: 16 },
+});

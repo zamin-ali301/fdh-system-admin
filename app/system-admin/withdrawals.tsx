@@ -83,13 +83,12 @@ type WStatus = "APPROVED" | "PENDING" | "REJECTED";
 interface Withdrawal {
   id:          string;
   refId:       string;
-  org:         string;           // payee / organization
+  org:         string;
   amount:      string;
   amountRaw:   number;
   method:      string;
   status:      WStatus;
   date:        string;
-  // detail fields
   payee:       string;
   bankName:    string;
   chequeNo:    string;
@@ -184,6 +183,7 @@ export default function WithdrawalsScreen() {
   const allRef = useRef<Withdrawal[]>([]);
 
   // ── Filters ───────────────────────────────────────────────────────────────
+  const [searchQuery,      setSearchQuery]      = useState("");
   const [statusFilter,     setStatusFilter]     = useState("All Statuses");
   const [methodFilter,     setMethodFilter]     = useState("All Methods");
   const [showStatusPicker, setShowStatusPicker] = useState(false);
@@ -265,11 +265,20 @@ export default function WithdrawalsScreen() {
   useEffect(() => { setPage(1); allRef.current = []; setClientPaging(false); }, [perPage]);
   useEffect(() => { if (clientPaging && allRef.current.length > 0) return; fetchData(); }, [fetchData]);
 
-  // ── Filtered view (client-side status/method filter) ──────────────────────
+  // ── Filtered view (client-side search + status + method filter) ───────────
   const filtered = records.filter(w => {
+    const q  = searchQuery.trim().toLowerCase();
     const st = statusFilter === "All Statuses" || w.status === statusFilter;
     const mt = methodFilter === "All Methods"  || w.method.toUpperCase() === methodFilter.toUpperCase();
-    return st && mt;
+    const sq = !q || (
+      w.refId.toLowerCase().includes(q)   ||
+      w.org.toLowerCase().includes(q)     ||
+      w.method.toLowerCase().includes(q)  ||
+      w.amount.toLowerCase().includes(q)  ||
+      w.bankName.toLowerCase().includes(q)||
+      w.status.toLowerCase().includes(q)
+    );
+    return st && mt && sq;
   });
 
   const totalPages = Math.max(1, Math.ceil(totalCount / perPage));
@@ -318,7 +327,7 @@ export default function WithdrawalsScreen() {
     } finally { setActionLoading(false); }
   };
 
-  // ── Card renderer (pixel/card view) ──────────────────────────────────────
+  // ── Card renderer ─────────────────────────────────────────────────────────
   const renderRow = ({ item: w, index: idx }: { item: Withdrawal; index: number }) => (
     <TouchableOpacity
       style={[s.card, { backgroundColor: SURFACE, borderColor: BORDER }]}
@@ -574,21 +583,28 @@ export default function WithdrawalsScreen() {
             <Text style={[s.headerTitle, { color: TEXT }]}>Withdrawal Requests</Text>
             <Text style={[s.headerSub,   { color: MUTED }]}>Review all wallet withdrawal requests</Text>
           </View>
-          <TouchableOpacity
-            style={[s.syncBtn, { backgroundColor: PRIMARY, opacity: syncLoading ? 0.7 : 1 }]}
-            onPress={async () => {
-              setSyncLoading(true);
-              allRef.current = [];
-              setClientPaging(false);
-              await fetchData();
-              setSyncLoading(false);
-            }}
-            disabled={syncLoading}
-          >
-            {syncLoading
-              ? <ActivityIndicator color="#fff" size="small" />
-              : <><Ionicons name="sync-outline" size={14} color="#fff" /><Text style={s.syncTxt}>Sync</Text></>}
-          </TouchableOpacity>
+        </View>
+
+        {/* ── Search bar ── */}
+        <View style={[s.searchWrap, { backgroundColor: SURFACE, borderBottomColor: BORDER }]}>
+          <View style={[s.searchBar, { backgroundColor: INPUT_BG, borderColor: BORDER }]}>
+            <Ionicons name="search-outline" size={16} color={MUTED} />
+            <TextInput
+              style={[s.searchInput, { color: TEXT }]}
+              placeholder="Search by ref ID, organisation, mhethod"
+              placeholderTextColor={MUTED}
+              value={searchQuery}
+              onChangeText={setSearchQuery}
+              autoCapitalize="none"
+              autoCorrect={false}
+              returnKeyType="search"
+            />
+            {searchQuery.length > 0 && (
+              <TouchableOpacity onPress={() => setSearchQuery("")} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
+                <Ionicons name="close-circle" size={16} color={MUTED} />
+              </TouchableOpacity>
+            )}
+          </View>
         </View>
 
         {/* ── Filter row ── */}
@@ -650,7 +666,16 @@ export default function WithdrawalsScreen() {
             ListEmptyComponent={
               <View style={s.center}>
                 <Ionicons name="wallet-outline" size={44} color={isDark ? "#334155" : "#CBD5E1"} />
-                <Text style={[s.centerTxt, { color: MUTED }]}>No withdrawal requests found</Text>
+                <Text style={[s.centerTxt, { color: MUTED }]}>
+                  {searchQuery ? `No results for "${searchQuery}"` : "No withdrawal requests found"}
+                </Text>
+                {searchQuery.length > 0 && (
+                  <TouchableOpacity onPress={() => setSearchQuery("")}>
+                    <Text style={{ color: PRIMARY, fontSize: 13, fontWeight: "600", marginTop: 4 }}>
+                      Clear search
+                    </Text>
+                  </TouchableOpacity>
+                )}
               </View>
             }
             ListFooterComponent={
@@ -737,8 +762,11 @@ function styles(colors: any, isDark: boolean) {
     backBox:     { width: 34, height: 34, borderRadius: 8, alignItems: "center", justifyContent: "center" },
     headerTitle: { fontSize: 15, fontWeight: "700" },
     headerSub:   { fontSize: 11, marginTop: 1 },
-    syncBtn:     { flexDirection: "row", alignItems: "center", gap: 4, borderRadius: 8, paddingHorizontal: 12, paddingVertical: 8 },
-    syncTxt:     { color: "#fff", fontSize: 12, fontWeight: "700" },
+
+    // Search bar
+    searchWrap:  { paddingHorizontal: 12, paddingVertical: 10, borderBottomWidth: 1 },
+    searchBar:   { flexDirection: "row", alignItems: "center", gap: 8, borderWidth: 1, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 10 },
+    searchInput: { flex: 1, fontSize: 13, padding: 0 },
 
     // Filter row
     filterRow:   { flexDirection: "row", gap: 8, paddingHorizontal: 12, paddingVertical: 10, borderBottomWidth: 1, alignItems: "center" },
@@ -822,7 +850,7 @@ function styles(colors: any, isDark: boolean) {
     },
     cardDateTxt:  { fontSize: 11 },
 
-    // Status badge (shared with old code)
+    // Status badge
     badge:       { flexDirection: "row", alignItems: "center", gap: 4, borderRadius: 6, paddingHorizontal: 7, paddingVertical: 4, alignSelf: "flex-start" },
     badgeDot:    { width: 5, height: 5, borderRadius: 3 },
     badgeTxt:    { fontSize: 9, fontWeight: "800" },

@@ -39,7 +39,7 @@ const authHeaders = async () => {
   };
 };
 
-// ── List extraction helpers ───────────────────────────────────────────────────
+// ── List / total extraction helpers ──────────────────────────────────────────
 const extractList = (json: any): any[] => {
   if (Array.isArray(json?.data?.items))   return json.data.items;
   if (Array.isArray(json?.data?.cases))   return json.data.cases;
@@ -196,45 +196,40 @@ export default function MedicalCasesScreen() {
   const listRef = useRef<FlatList>(null);
 
   // ── Filters ───────────────────────────────────────────────────────────────
-  const [search,          setSearch]          = useState("");
-  const [statusFilter,    setStatusFilter]    = useState("All Cases");
-  const [typeFilter,      setTypeFilter]      = useState("All Types");
-  const [showStatusPick,  setShowStatusPick]  = useState(false);
-  const [showTypePick,    setShowTypePick]    = useState(false);
-  const [syncLoading,     setSyncLoading]     = useState(false);
+  const [search,         setSearch]         = useState("");
+  const [statusFilter,   setStatusFilter]   = useState("All Cases");
+  const [typeFilter,     setTypeFilter]     = useState("All Types");
+  const [showStatusPick, setShowStatusPick] = useState(false);
+  const [showTypePick,   setShowTypePick]   = useState(false);
+  const [syncLoading,    setSyncLoading]    = useState(false);
 
   // ── Detail modal ──────────────────────────────────────────────────────────
-  const [selected,     setSelected]     = useState<MedCase | null>(null);
-  const [detailOpen,   setDetailOpen]   = useState(false);
+  const [selected,   setSelected]   = useState<MedCase | null>(null);
+  const [detailOpen, setDetailOpen] = useState(false);
 
   const s = styles(colors, isDark);
 
   // ── Fetch cases ───────────────────────────────────────────────────────────
+  // Primary: GET /api/v1/InsuranceCase/list?page=N&pageSize=N
   const fetchData = useCallback(async () => {
     try {
       setLoading(true); setError(null);
-      const appId = await getApplicationId();
-      const hdrs  = await authHeaders();
+      const hdrs = await authHeaders();
 
+      // Primary endpoint first, then fallbacks
       const endpoints = [
-        { method: "GET",  url: `${API_BASE}/api/v${API_VER}/SystemAdmin/medical-cases?applicationId=${appId}&page=${page}&pageSize=${perPage}` },
-        { method: "GET",  url: `${API_BASE}/api/v${API_VER}/SystemAdmin/cases?applicationId=${appId}&page=${page}&pageSize=${perPage}` },
-        { method: "POST", url: `${API_BASE}/api/v${API_VER}/SystemAdmin/GetMedicalCases`,
-          body: JSON.stringify({ page, pageNumber: page, pageSize: perPage, applicationId: Number(appId) }) },
-        { method: "GET",  url: `${API_BASE}/api/v${API_VER}/MedicalCase/GetAll?applicationId=${appId}&page=${page}&pageSize=${perPage}` },
-        { method: "GET",  url: `${API_BASE}/api/v${API_VER}/Case/GetCases?applicationId=${appId}&page=${page}&pageSize=${perPage}` },
-        { method: "POST", url: `${API_BASE}/api/v${API_VER}/Case/GetCases`,
-          body: JSON.stringify({ page, pageNumber: page, pageSize: perPage, applicationId: Number(appId) }) },
-        { method: "GET",  url: `${API_BASE}/api/v${API_VER}/SystemAdmin/gop-requests?applicationId=${appId}&page=${page}&pageSize=${perPage}` },
-        { method: "GET",  url: `${API_BASE}/api/v${API_VER}/Claim/GetClaims?applicationId=${appId}&page=${page}&pageSize=${perPage}` },
+        { method: "GET", url: `${API_BASE}/api/v${API_VER}/InsuranceCase/list?page=${page}&pageSize=${perPage}` },
+        { method: "GET", url: `${API_BASE}/api/v${API_VER}/InsuranceCase/list?PageNumber=${page}&PageSize=${perPage}` },
+        { method: "GET", url: `${API_BASE}/api/v${API_VER}/SystemAdmin/medical-cases?page=${page}&pageSize=${perPage}` },
+        { method: "GET", url: `${API_BASE}/api/v${API_VER}/SystemAdmin/cases?page=${page}&pageSize=${perPage}` },
+        { method: "GET", url: `${API_BASE}/api/v${API_VER}/MedicalCase/GetAll?page=${page}&pageSize=${perPage}` },
+        { method: "GET", url: `${API_BASE}/api/v${API_VER}/Case/GetCases?page=${page}&pageSize=${perPage}` },
       ];
 
       let json: any = null;
       for (const ep of endpoints) {
         try {
-          const opts: RequestInit = { method: ep.method, headers: hdrs };
-          if ((ep as any).body) opts.body = (ep as any).body;
-          const res = await fetch(ep.url, opts);
+          const res = await fetch(ep.url, { method: ep.method, headers: hdrs });
           if (res.ok) { json = await res.json(); break; }
         } catch { /* try next */ }
       }
@@ -354,7 +349,7 @@ export default function MedicalCasesScreen() {
     </TouchableOpacity>
   );
 
-  // ── Detail Modal — matches image 2 exactly ────────────────────────────────
+  // ── Detail Modal ──────────────────────────────────────────────────────────
   const DetailModal = () => {
     if (!selected) return null;
     const sc = statusColor(selected.status);
@@ -376,14 +371,12 @@ export default function MedicalCasesScreen() {
       <Modal visible={detailOpen} transparent animationType="slide" onRequestClose={() => setDetailOpen(false)}>
         <View style={s.overlay}>
           <View style={[s.detailSheet, { backgroundColor: SURFACE }]}>
-            {/* Header */}
             <View style={[s.detailSheetHeader, { borderBottomColor: BORDER }]}>
               <Text style={[s.detailSheetTitle, { color: PRIMARY }]}>Case Details</Text>
               <TouchableOpacity onPress={() => setDetailOpen(false)} style={[s.detailCloseBtn, { backgroundColor: INPUT_BG }]}>
                 <Ionicons name="close" size={16} color={MUTED} />
               </TouchableOpacity>
             </View>
-
             <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: 30 }}>
               {rows.map(([label, val]) => (
                 <View key={label} style={[s.detailRow, { borderBottomColor: BORDER }]}>
@@ -449,30 +442,15 @@ export default function MedicalCasesScreen() {
             <Text style={[s.headerTitle, { color: TEXT }]}>Medical Cases</Text>
             <Text style={[s.headerSub, { color: MUTED }]}>View and manage GOP requests and case settlements</Text>
           </View>
-          <TouchableOpacity
-            style={[s.syncBtn, { backgroundColor: PRIMARY, opacity: syncLoading ? 0.7 : 1 }]}
-            onPress={async () => {
-              setSyncLoading(true);
-              allRef.current = [];
-              setClientPaging(false);
-              await fetchData();
-              setSyncLoading(false);
-            }}
-            disabled={syncLoading}
-          >
-            {syncLoading
-              ? <ActivityIndicator color="#fff" size="small" />
-              : <><Ionicons name="sync-outline" size={14} color="#fff" /><Text style={s.syncTxt}>Sync</Text></>}
-          </TouchableOpacity>
         </View>
 
-        {/* ── Search + Filters ── */}
+        {/* ── Search ── */}
         <View style={[s.toolbarRow, { backgroundColor: SURFACE, borderBottomColor: BORDER }]}>
           <View style={[s.searchWrap, { borderColor: BORDER, backgroundColor: INPUT_BG }]}>
             <Ionicons name="search-outline" size={14} color={MUTED} />
             <TextInput
               style={[s.searchInput, { color: TEXT }]}
-              placeholder="Search cases…"
+              placeholder="Search cases"
               placeholderTextColor={MUTED}
               value={search}
               onChangeText={setSearch}
@@ -485,7 +463,7 @@ export default function MedicalCasesScreen() {
           </View>
         </View>
 
-        {/* ── Filter chips row ── */}
+        {/* ── Filter chips ── */}
         <View style={[s.filterRow, { backgroundColor: SURFACE, borderBottomColor: BORDER }]}>
           <TouchableOpacity
             style={[s.filterChip, { borderColor: statusFilter !== "All Cases" ? PRIMARY : BORDER, backgroundColor: INPUT_BG }]}
@@ -623,41 +601,21 @@ function styles(colors: any, isDark: boolean) {
 
   return StyleSheet.create({
     safeArea: { flex: 1 },
-
-    // Header
     header:      { flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 14, paddingVertical: 12, borderBottomWidth: 1 },
     backBox:     { width: 34, height: 34, borderRadius: 8, alignItems: "center", justifyContent: "center" },
     headerTitle: { fontSize: 15, fontWeight: "700" },
     headerSub:   { fontSize: 11, marginTop: 1 },
-    syncBtn:     { flexDirection: "row", alignItems: "center", gap: 4, borderRadius: 8, paddingHorizontal: 12, paddingVertical: 8 },
-    syncTxt:     { color: "#fff", fontSize: 12, fontWeight: "700" },
-
-    // Toolbar
     toolbarRow:  { flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 12, paddingVertical: 10, borderBottomWidth: 1 },
     searchWrap:  { flexDirection: "row", alignItems: "center", gap: 8, flex: 1, borderWidth: 1, borderRadius: 8, paddingHorizontal: 12, paddingVertical: 9 },
     searchInput: { flex: 1, fontSize: 13, padding: 0 },
-
-    // Filter chips
     filterRow:     { flexDirection: "row", gap: 8, paddingHorizontal: 12, paddingVertical: 10, borderBottomWidth: 1, alignItems: "center" },
     filterChip:    { flexDirection: "row", alignItems: "center", gap: 6, flex: 1, borderWidth: 1, borderRadius: 8, paddingHorizontal: 12, paddingVertical: 8 },
     filterDot:     { width: 7, height: 7, borderRadius: 4 },
     filterChipTxt: { fontSize: 12, fontWeight: "500", flex: 1 },
     countChip:     { borderRadius: 8, paddingHorizontal: 10, paddingVertical: 7 },
     countChipTxt:  { fontSize: 11, fontWeight: "700" },
-
-    // Card list
     cardList: { paddingHorizontal: 12, paddingTop: 10, paddingBottom: 10, gap: 10 },
-
-    card: {
-      borderRadius: 12,
-      borderWidth: 1,
-      paddingHorizontal: 14,
-      paddingTop: 12,
-      paddingBottom: 0,
-      overflow: "hidden",
-    },
-
-    // Card top row
+    card: { borderRadius: 12, borderWidth: 1, paddingHorizontal: 14, paddingTop: 12, paddingBottom: 0, overflow: "hidden" },
     cardTopRow: { flexDirection: "row", alignItems: "center", gap: 8, marginBottom: 10 },
     cardIndexBadge: { width: 22, height: 22, borderRadius: 6, alignItems: "center", justifyContent: "center", flexShrink: 0 },
     cardIndexTxt:   { fontSize: 10, fontWeight: "800" },
@@ -666,26 +624,18 @@ function styles(colors: any, isDark: boolean) {
     statusPill:     { flexDirection: "row", alignItems: "center", gap: 5, borderRadius: 20, paddingHorizontal: 9, paddingVertical: 4 },
     statusDot:      { width: 5, height: 5, borderRadius: 3 },
     statusTxt:      { fontSize: 9, fontWeight: "800" },
-
-    // Card mid row
     cardMidRow:      { flexDirection: "row", alignItems: "flex-start", justifyContent: "space-between", marginBottom: 8, gap: 8 },
     cardPatientBlock:{ flexDirection: "row", alignItems: "flex-start", gap: 6, flex: 1 },
     cardPatientName: { fontSize: 13, fontWeight: "700" },
     cardFdhId:       { fontSize: 10, marginTop: 2 },
     cardAmount:      { fontSize: 15, fontWeight: "800", flexShrink: 0 },
-
-    // Hospital row
     cardHospRow: { flexDirection: "row", alignItems: "center", gap: 5, marginBottom: 10 },
     cardHospTxt: { fontSize: 11, flex: 1 },
-
-    // Card bottom row
     cardBottomRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", borderTopWidth: 1, paddingVertical: 9, marginTop: 2, gap: 8 },
     cardDateBlock:  { flexDirection: "row", alignItems: "center", gap: 4 },
     cardDateTxt:    { fontSize: 11 },
     expiredBadge:   { borderRadius: 5, paddingHorizontal: 7, paddingVertical: 3, backgroundColor: "#FEE2E2" },
     expiredTxt:     { fontSize: 9, fontWeight: "800", color: "#DC2626" },
-
-    // Pagination footer
     footer:      { flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 12, paddingVertical: 12, borderTopWidth: 1, flexWrap: "wrap", gap: 8 },
     footerCount: { fontSize: 11 },
     pageRow:     { flexDirection: "row", alignItems: "center", gap: 4, flexWrap: "wrap" },
@@ -699,14 +649,10 @@ function styles(colors: any, isDark: boolean) {
     pageBtn:     { width: 32, height: 32, borderRadius: 6, borderWidth: 1, alignItems: "center", justifyContent: "center" },
     pageTxt:     { fontSize: 12 },
     navDis:      { opacity: 0.3 },
-
-    // States
     center:    { alignItems: "center", justifyContent: "center", gap: 10, padding: 40, minHeight: 220 },
     centerTxt: { fontSize: 13, textAlign: "center" },
     retryBtn:  { paddingHorizontal: 18, paddingVertical: 8, borderRadius: 8, marginTop: 4 },
     retryTxt:  { color: "#fff", fontWeight: "600", fontSize: 13 },
-
-    // Filter picker sheet
     overlay:     { flex: 1, justifyContent: "flex-end", backgroundColor: "rgba(0,0,0,0.5)" },
     sheet:       { borderTopLeftRadius: 20, borderTopRightRadius: 20, padding: 20, paddingBottom: 36 },
     sheetHeader: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: 14, paddingBottom: 12, borderBottomWidth: 1 },
@@ -714,48 +660,14 @@ function styles(colors: any, isDark: boolean) {
     closeBtn:    { width: 28, height: 28, borderRadius: 8, alignItems: "center", justifyContent: "center" },
     sheetOpt:    { flexDirection: "row", justifyContent: "space-between", alignItems: "center", paddingVertical: 14, borderBottomWidth: 0.5 },
     sheetOptTxt: { fontSize: 14, fontWeight: "500" },
-
-    // Detail modal — matches image 2
-    detailSheet: {
-      borderTopLeftRadius: 20,
-      borderTopRightRadius: 20,
-      padding: 20,
-      paddingBottom: 0,
-      maxHeight: "85%",
-    },
-    detailSheetHeader: {
-      flexDirection: "row",
-      justifyContent: "space-between",
-      alignItems: "center",
-      paddingBottom: 16,
-      borderBottomWidth: 1,
-      marginBottom: 4,
-    },
+    detailSheet: { borderTopLeftRadius: 20, borderTopRightRadius: 20, padding: 20, paddingBottom: 0, maxHeight: "85%" },
+    detailSheetHeader: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", paddingBottom: 16, borderBottomWidth: 1, marginBottom: 4 },
     detailSheetTitle: { fontSize: 18, fontWeight: "800" },
     detailCloseBtn:   { width: 28, height: 28, borderRadius: 8, alignItems: "center", justifyContent: "center" },
-
-    detailRow: {
-      paddingVertical: 13,
-      borderBottomWidth: 0.5,
-    },
-    detailLabel: {
-      fontSize: 10,
-      fontWeight: "700",
-      textTransform: "uppercase",
-      letterSpacing: 0.5,
-      marginBottom: 5,
-    },
-    detailVal: {
-      fontSize: 14,
-      fontWeight: "500",
-    },
-    detailStatusPill: {
-      alignSelf: "flex-start",
-      borderWidth: 1,
-      borderRadius: 6,
-      paddingHorizontal: 10,
-      paddingVertical: 4,
-    },
+    detailRow: { paddingVertical: 13, borderBottomWidth: 0.5 },
+    detailLabel: { fontSize: 10, fontWeight: "700", textTransform: "uppercase", letterSpacing: 0.5, marginBottom: 5 },
+    detailVal: { fontSize: 14, fontWeight: "500" },
+    detailStatusPill: { alignSelf: "flex-start", borderWidth: 1, borderRadius: 6, paddingHorizontal: 10, paddingVertical: 4 },
     detailStatusTxt: { fontSize: 12, fontWeight: "700" },
   });
 }

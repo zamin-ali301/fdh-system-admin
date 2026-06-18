@@ -36,7 +36,7 @@ const SIDEBAR_ITEMS = [
   { label: "OTP Bypass",          icon: "shield-half-outline",      route: "OtpBypass" },
   { label: "Withdrawal Requests", icon: "cash-outline",             route: "Withdrawals" },
   { label: "Medical Cases",       icon: "medkit-outline",           route: "MedicalCases" },
-  { label: "Reports",             icon: "bar-chart-outline",        route: "FinancialReports", hasChildren: true },
+  { label: "Reports",             icon: "bar-chart-outline",        route: "FinancialReports" },
   { label: "My Approvals",        icon: "checkmark-circle-outline", route: "Approvals" },
   { label: "Organizations",       icon: "business-outline",         route: "Organizations" },
   { label: "Hospital Group",      icon: "medical-outline",          route: "HospitalGroup" },
@@ -179,7 +179,8 @@ export default function SystemAdminHomeScreen() {
     item: { label: string; icon: string; route: string; hasChildren?: boolean; danger?: boolean },
     index: number
   ) => {
-    const isActive = activeRoute === item.route;
+    const isActive  = activeRoute === item.route;
+    const iconColor = item.danger ? "#EF4444" : isActive ? colors.primary : isDark ? "#94A3B8" : "#64748B";
     return (
       <TouchableOpacity
         key={index}
@@ -187,11 +188,14 @@ export default function SystemAdminHomeScreen() {
         onPress={() => handleNav(item.route as keyof RootStackParamList)}
         activeOpacity={0.7}
       >
-        <Ionicons
-          name={item.icon as any}
-          size={20}
-          color={item.danger ? "#EF4444" : isActive ? colors.primary : isDark ? "#94A3B8" : "#64748B"}
-        />
+        {/* Use the same custom hospital building icon as the home screen's quick-access card */}
+        {item.route === "HospitalGroup" ? (
+          <View style={s.sidebarCustomIconWrap}>
+            <HospitalGroupIcon size={20} color={iconColor} />
+          </View>
+        ) : (
+          <Ionicons name={item.icon as any} size={20} color={iconColor} />
+        )}
         <Text style={[s.sidebarLabel, isActive && s.sidebarLabelActive, item.danger && s.sidebarLabelDanger]}>
           {item.label}
         </Text>
@@ -201,8 +205,6 @@ export default function SystemAdminHomeScreen() {
       </TouchableOpacity>
     );
   };
-
-  const initials = userName.split(" ").map((w) => w[0]).join("").slice(0, 2).toUpperCase();
 
   return (
     <SafeAreaProvider>
@@ -225,7 +227,7 @@ export default function SystemAdminHomeScreen() {
           {/* Top Section */}
           <View style={s.topSection}>
             <View style={[s.avatarCircle, { backgroundColor: colors.primary + "22", borderColor: colors.primary }]}>
-              <Text style={[s.avatarInitials, { color: colors.primary }]}>{initials}</Text>
+              <Ionicons name="person" size={40} color={colors.primary} />
             </View>
             <Text style={[s.hiText, { color: colors.text }]}>Hi, {userName}</Text>
             <View style={[s.badge, { backgroundColor: colors.surface, borderColor: colors.border }]}>
@@ -284,7 +286,7 @@ export default function SystemAdminHomeScreen() {
           </TouchableOpacity>
           <TouchableOpacity style={s.tabItem} onPress={() => handleNav("SystemAdminProfile")}>
             <View style={s.tabAvatarCircle}>
-              <Text style={s.tabAvatarTxt}>{initials}</Text>
+              <Ionicons name="person" size={14} color="#fff" />
             </View>
             <Text style={s.tabLabel}>Profile</Text>
           </TouchableOpacity>
@@ -311,7 +313,7 @@ export default function SystemAdminHomeScreen() {
                 <View style={s.pcLeft}>
                   <View style={s.pcAvatarWrap}>
                     <View style={[s.pcAvatar, { backgroundColor: colors.primary + "18" }]}>
-                      <Text style={[s.pcAvatarText, { color: colors.primary }]}>{initials}</Text>
+                      <Ionicons name="person" size={24} color={colors.primary} />
                     </View>
                     <TouchableOpacity style={[s.pcPencil, { backgroundColor: colors.primary }]} activeOpacity={0.8}>
                       <Ionicons name="pencil" size={9} color="#fff" />
@@ -507,12 +509,13 @@ function styles(colors: any, isDark: boolean) {
       paddingHorizontal: 12, paddingVertical: 10,
       borderRadius: 10, marginBottom: 2, gap: 12,
     },
-    sidebarItemActive:   { backgroundColor: colors.primary + "18" },
-    sidebarLabel:        { fontSize: 13, fontWeight: "500", color: isDark ? "#94A3B8" : "#64748B", flex: 1 },
-    sidebarLabelActive:  { color: colors.primary, fontWeight: "700" },
-    sidebarLabelDanger:  { color: "#EF4444" },
-    divider:             { height: 1, marginHorizontal: 16, marginVertical: 8 },
-    sidebarSectionLabel: { fontSize: 10, fontWeight: "700", letterSpacing: 1, paddingHorizontal: 22, marginBottom: 4 },
+    sidebarItemActive:     { backgroundColor: colors.primary + "18" },
+    sidebarCustomIconWrap: { width: 20, height: 20, alignItems: "center", justifyContent: "center" },
+    sidebarLabel:          { fontSize: 13, fontWeight: "500", color: isDark ? "#94A3B8" : "#64748B", flex: 1 },
+    sidebarLabelActive:    { color: colors.primary, fontWeight: "700" },
+    sidebarLabelDanger:    { color: "#EF4444" },
+    divider:               { height: 1, marginHorizontal: 16, marginVertical: 8 },
+    sidebarSectionLabel:   { fontSize: 10, fontWeight: "700", letterSpacing: 1, paddingHorizontal: 22, marginBottom: 4 },
 
     logoutRow: {
       flexDirection: "row", alignItems: "center", gap: 12,

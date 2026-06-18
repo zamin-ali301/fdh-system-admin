@@ -109,7 +109,6 @@ const deduplicateSoftDeleted = (users: SoftDeleted[]): SoftDeleted[] => {
 interface ActiveUser {
   userId: string; username: string; name: string;
   fdhId: string; role: string; email: string; status: string;
-  // raw data for info modal
   raw: any;
 }
 interface SoftDeleted {
@@ -161,8 +160,7 @@ export default function DeletePatientScreen() {
   const BORDER   = isDark ? "#273449" : "#E5E7EB";
   const INPUT_BG = isDark ? "#0F172A" : "#F8FAFC";
 
-  // ── Tab / swipe state ────────────────────────────────────────────────────
-  const [activeTab,  setActiveTab]  = useState(0); // 0 = Active, 1 = Soft Deleted
+  const [activeTab,  setActiveTab]  = useState(0);
   const swipeRef = useRef<ScrollView>(null);
 
   const switchTab = (idx: number) => {
@@ -170,7 +168,6 @@ export default function DeletePatientScreen() {
     swipeRef.current?.scrollTo({ x: SCREEN_W * idx, animated: true });
   };
 
-  // ── Active users state ────────────────────────────────────────────────────
   const [records,       setRecords]       = useState<ActiveUser[]>([]);
   const [loading,       setLoading]       = useState(true);
   const [error,         setError]         = useState<string | null>(null);
@@ -183,7 +180,6 @@ export default function DeletePatientScreen() {
   const [clientPaging,  setClientPaging]  = useState(false);
   const allActiveRef = useRef<ActiveUser[]>([]);
 
-  // ── Soft-deleted state ────────────────────────────────────────────────────
   const [softDeleted,      setSoftDeleted]      = useState<SoftDeleted[]>([]);
   const [softLoading,      setSoftLoading]      = useState(true);
   const [softError,        setSoftError]        = useState<string | null>(null);
@@ -194,12 +190,10 @@ export default function DeletePatientScreen() {
   const [softClientPaging, setSoftClientPaging] = useState(false);
   const allSoftRef = useRef<SoftDeleted[]>([]);
 
-  // ── Delete confirm modal ──────────────────────────────────────────────────
   const [confirmOpen,    setConfirmOpen]    = useState(false);
   const [confirmTarget,  setConfirmTarget]  = useState<ActiveUser | null>(null);
   const [confirmLoading, setConfirmLoading] = useState(false);
 
-  // ── Patient info modal ────────────────────────────────────────────────────
   const [infoOpen,   setInfoOpen]   = useState(false);
   const [infoData,   setInfoData]   = useState<PatientInfo | null>(null);
   const [infoIsSoft, setInfoIsSoft] = useState(false);
@@ -208,7 +202,6 @@ export default function DeletePatientScreen() {
   const softListRef = useRef<FlatList>(null);
   const s = styles(colors, isDark);
 
-  // ── Map helpers ───────────────────────────────────────────────────────────
   const mapActive = (u: any): ActiveUser => ({
     userId:   String(u.userId ?? u.id ?? u.Id ?? ""),
     username: u.userName ?? u.UserName ?? u.username ?? u.fdhId ?? u.FdhId ?? "",
@@ -229,7 +222,6 @@ export default function DeletePatientScreen() {
     raw:      u,
   });
 
-  // ── Fetch active users ────────────────────────────────────────────────────
   const fetchActive = useCallback(async () => {
     try {
       setLoading(true); setError(null);
@@ -263,7 +255,6 @@ export default function DeletePatientScreen() {
     finally { setLoading(false); }
   }, [search, page, perPage]);
 
-  // ── Fetch soft-deleted ────────────────────────────────────────────────────
   const fetchSoftDeleted = useCallback(async () => {
     try {
       setSoftLoading(true); setSoftError(null);
@@ -290,7 +281,6 @@ export default function DeletePatientScreen() {
     finally { setSoftLoading(false); }
   }, [search, softPage, softPerPage]);
 
-  // ── Page handlers ─────────────────────────────────────────────────────────
   const handleActivePageChange = useCallback((newPage: number) => {
     setPage(newPage);
     if (clientPaging) {
@@ -309,7 +299,6 @@ export default function DeletePatientScreen() {
     }
   }, [softClientPaging, softPerPage]);
 
-  // ── Effects ───────────────────────────────────────────────────────────────
   useEffect(() => { setPage(1); allActiveRef.current = []; setClientPaging(false); }, [search, perPage]);
   useEffect(() => { setSoftPage(1); allSoftRef.current = []; setSoftClientPaging(false); }, [search, softPerPage]);
   useEffect(() => { if (clientPaging && allActiveRef.current.length > 0) return; fetchActive(); }, [fetchActive]);
@@ -324,7 +313,6 @@ export default function DeletePatientScreen() {
     return nums;
   };
 
-  // ── Open info modal ───────────────────────────────────────────────────────
   const openInfo = (u: ActiveUser | SoftDeleted, isSoft: boolean) => {
     const info = extractPatientInfo(u.raw, { name: u.name, email: u.email, fdhId: u.fdhId });
     setInfoData(info);
@@ -332,7 +320,6 @@ export default function DeletePatientScreen() {
     setInfoOpen(true);
   };
 
-  // ── Soft delete ───────────────────────────────────────────────────────────
   const handleSoftDelete = async () => {
     if (!confirmTarget) return;
     try {
@@ -350,7 +337,6 @@ export default function DeletePatientScreen() {
     finally { setConfirmLoading(false); }
   };
 
-  // ── Restore ───────────────────────────────────────────────────────────────
   const handleRestore = (u: SoftDeleted) => {
     Alert.alert("Restore User", `Restore ${u.name}?`, [
       { text: "Cancel", style: "cancel" },
@@ -369,7 +355,6 @@ export default function DeletePatientScreen() {
     ]);
   };
 
-  // ── Pagination bar component ──────────────────────────────────────────────
   const PaginationBar = ({
     cur, total, count, pp, ppOptions, showPicker, setShowPicker, onPageChange, onPerPageChange,
   }: {
@@ -421,7 +406,7 @@ export default function DeletePatientScreen() {
     </View>
   );
 
-  // ── Active row renderer ───────────────────────────────────────────────────
+  // ── Active row — icon only delete button ──────────────────────────────────
   const renderActiveRow = ({ item: r, index: idx }: { item: ActiveUser; index: number }) => (
     <TouchableOpacity activeOpacity={0.75} onPress={() => openInfo(r, false)} style={[s.card, idx > 0 && { marginTop: 8 }]}>
       <View style={s.cardRow}>
@@ -440,20 +425,19 @@ export default function DeletePatientScreen() {
           <View style={s.verBadge}>
             <Text style={s.verTxt}>{r.status}</Text>
           </View>
+          {/* ── CHANGED: icon-only delete button ── */}
           <TouchableOpacity
-            style={s.removeBtn}
+            style={s.deleteIconBtn}
             onPress={() => { setConfirmTarget(r); setConfirmOpen(true); }}
             activeOpacity={0.8}
           >
-            <Ionicons name="person-remove-outline" size={11} color="#fff" />
-            <Text style={s.removeTxt}>Remove</Text>
+            <Ionicons name="trash-outline" size={16} color="#EF4444" />
           </TouchableOpacity>
         </View>
       </View>
     </TouchableOpacity>
   );
 
-  // ── Soft-deleted row renderer ─────────────────────────────────────────────
   const renderSoftRow = ({ item: u, index: idx }: { item: SoftDeleted; index: number }) => (
     <TouchableOpacity activeOpacity={0.75} onPress={() => openInfo(u, true)} style={[s.card, idx > 0 && { marginTop: 8 }]}>
       <View style={s.cardRow}>
@@ -481,7 +465,6 @@ export default function DeletePatientScreen() {
     </TouchableOpacity>
   );
 
-  // ── Info field component ──────────────────────────────────────────────────
   const InfoField = ({ label, value }: { label: string; value: string }) => (
     <View style={[s.infoField, { borderColor: BORDER, backgroundColor: INPUT_BG }]}>
       <Text style={[s.infoLabel, { color: MUTED }]}>{label}</Text>
@@ -489,12 +472,11 @@ export default function DeletePatientScreen() {
     </View>
   );
 
-  // ── Render ────────────────────────────────────────────────────────────────
   return (
     <SafeAreaProvider>
       <SafeAreaView style={[s.safeArea, { backgroundColor: BG }]}>
 
-        {/* ── Header ── */}
+        {/* Header */}
         <View style={[s.header, { backgroundColor: SURFACE, borderBottomColor: BORDER }]}>
           <TouchableOpacity style={[s.backBox, { backgroundColor: PRIMARY + "18" }]} onPress={() => navigation.goBack()}>
             <Ionicons name="arrow-back" size={18} color={PRIMARY} />
@@ -503,30 +485,15 @@ export default function DeletePatientScreen() {
             <Text style={[s.headerTitle, { color: TEXT }]}>Delete Patient</Text>
             <Text style={[s.headerSub,   { color: MUTED }]}>Remove or restore patient accounts</Text>
           </View>
-          <TouchableOpacity
-            style={[s.syncBtn, { backgroundColor: PRIMARY, opacity: syncLoading ? 0.7 : 1 }]}
-            onPress={async () => {
-              setSyncLoading(true);
-              allActiveRef.current = []; allSoftRef.current = [];
-              setClientPaging(false); setSoftClientPaging(false);
-              await Promise.all([fetchActive(), fetchSoftDeleted()]);
-              setSyncLoading(false);
-            }}
-            disabled={syncLoading}
-          >
-            {syncLoading
-              ? <ActivityIndicator color="#fff" size="small" />
-              : <><Ionicons name="sync-outline" size={14} color="#fff" /><Text style={s.syncTxt}>Sync</Text></>}
-          </TouchableOpacity>
         </View>
 
-        {/* ── Search ── */}
+        {/* Search */}
         <View style={[s.toolbar, { backgroundColor: SURFACE, borderBottomColor: BORDER }]}>
           <View style={[s.searchWrap, { backgroundColor: INPUT_BG, borderColor: BORDER }]}>
             <Ionicons name="search-outline" size={15} color={MUTED} />
             <TextInput
               style={[s.searchInput, { color: TEXT }]}
-              placeholder="Search by FDH ID or Name…"
+              placeholder="Search by FDH ID or Name"
               placeholderTextColor={MUTED}
               value={search}
               onChangeText={v => { setSearch(v); setPage(1); setSoftPage(1); }}
@@ -539,11 +506,11 @@ export default function DeletePatientScreen() {
           </View>
         </View>
 
-        {/* ── Tab bar ── */}
+        {/* Tab bar */}
         <View style={[s.tabBar, { backgroundColor: SURFACE, borderBottomColor: BORDER }]}>
           {[
-            { label: "Active Users",      count: totalCount, color: PRIMARY },
-            { label: "Soft Deleted",      count: softTotal,  color: "#9333EA" },
+            { label: "Active Users", count: totalCount, color: PRIMARY },
+            { label: "Soft Deleted", count: softTotal,  color: "#9333EA" },
           ].map((tab, i) => (
             <TouchableOpacity
               key={i}
@@ -560,7 +527,7 @@ export default function DeletePatientScreen() {
           ))}
         </View>
 
-        {/* ── Swipeable pages ── */}
+        {/* Swipeable pages */}
         <ScrollView
           ref={swipeRef}
           horizontal
@@ -573,7 +540,7 @@ export default function DeletePatientScreen() {
           }}
           style={{ flex: 1 }}
         >
-          {/* ── PAGE 1: Active Users ── */}
+          {/* PAGE 1: Active Users */}
           <View style={{ width: SCREEN_W, flex: 1 }}>
             {loading ? (
               <View style={s.center}>
@@ -618,7 +585,7 @@ export default function DeletePatientScreen() {
             )}
           </View>
 
-          {/* ── PAGE 2: Soft Deleted Users ── */}
+          {/* PAGE 2: Soft Deleted */}
           <View style={{ width: SCREEN_W, flex: 1 }}>
             {softLoading ? (
               <View style={s.center}>
@@ -666,7 +633,7 @@ export default function DeletePatientScreen() {
           </View>
         </ScrollView>
 
-        {/* ── Delete confirm modal ── */}
+        {/* Delete confirm modal */}
         <Modal visible={confirmOpen} transparent animationType="fade" onRequestClose={() => setConfirmOpen(false)}>
           <View style={s.overlay}>
             <View style={[s.mCard, { backgroundColor: SURFACE }]}>
@@ -701,26 +668,21 @@ export default function DeletePatientScreen() {
           </View>
         </Modal>
 
-        {/* ── Patient Info modal ── */}
+        {/* Patient info modal */}
         <Modal visible={infoOpen} transparent animationType="fade" onRequestClose={() => setInfoOpen(false)}>
           <View style={s.overlay}>
             <View style={[s.infoCard, { backgroundColor: SURFACE }]}>
-              {/* Modal header */}
               <View style={[s.infoHeader, { borderBottomColor: BORDER }]}>
                 <Text style={[s.infoTitle, { color: TEXT }]}>Patient Information</Text>
                 <TouchableOpacity onPress={() => setInfoOpen(false)} style={[s.infoCloseBtn, { backgroundColor: isDark ? "#273449" : "#F1F5F9" }]}>
                   <Ionicons name="close" size={16} color={MUTED} />
                 </TouchableOpacity>
               </View>
-
               <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={s.infoScroll}>
-                {/* Section label */}
                 <View style={s.infoSectionRow}>
                   <View style={[s.infoSectionLine, { backgroundColor: infoIsSoft ? "#9333EA" : PRIMARY }]} />
                   <Text style={[s.infoSectionTitle, { color: infoIsSoft ? "#9333EA" : PRIMARY }]}>Patient Details</Text>
                 </View>
-
-                {/* 2-column grid */}
                 {infoData && (
                   <>
                     <View style={s.infoRow}>
@@ -728,14 +690,13 @@ export default function DeletePatientScreen() {
                       <View style={s.infoCol}><InfoField label="Father/Husband Name" value={infoData.fatherHusbandName} /></View>
                     </View>
                     <View style={s.infoRow}>
-                      <View style={s.infoCol}><InfoField label="Gender"       value={infoData.gender} /></View>
+                      <View style={s.infoCol}><InfoField label="Gender"        value={infoData.gender} /></View>
                       <View style={s.infoCol}><InfoField label="Date of Birth" value={infoData.dob} /></View>
                     </View>
                     <View style={s.infoRow}>
-                      <View style={s.infoCol}><InfoField label="Network"       value={infoData.network} /></View>
-                      <View style={s.infoCol}><InfoField label="Phone Number"  value={infoData.phone} /></View>
+                      <View style={s.infoCol}><InfoField label="Network"      value={infoData.network} /></View>
+                      <View style={s.infoCol}><InfoField label="Phone Number" value={infoData.phone} /></View>
                     </View>
-                    {/* Email spans full width */}
                     <InfoField label="Email" value={infoData.email} />
                     <View style={s.infoRow}>
                       <View style={s.infoCol}><InfoField label="CNIC"            value={infoData.cnic} /></View>
@@ -768,30 +729,23 @@ function styles(colors: any, isDark: boolean) {
   return StyleSheet.create({
     safeArea:    { flex: 1 },
 
-    // Header
     header:      { flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 14, paddingVertical: 12, borderBottomWidth: 1 },
     backBox:     { width: 34, height: 34, borderRadius: 8, alignItems: "center", justifyContent: "center" },
     headerTitle: { fontSize: 15, fontWeight: "700" },
     headerSub:   { fontSize: 11, marginTop: 1 },
-    syncBtn:     { flexDirection: "row", alignItems: "center", gap: 4, borderRadius: 8, paddingHorizontal: 12, paddingVertical: 8 },
-    syncTxt:     { color: "#fff", fontSize: 12, fontWeight: "700" },
 
-    // Search toolbar
     toolbar:     { flexDirection: "row", paddingHorizontal: 12, paddingVertical: 10, borderBottomWidth: 1 },
     searchWrap:  { flex: 1, flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 12, paddingVertical: 9, borderRadius: 8, borderWidth: 1 },
     searchInput: { flex: 1, fontSize: 13, padding: 0 },
 
-    // Tab bar
     tabBar:      { flexDirection: "row", borderBottomWidth: 1 },
     tabItem:     { flex: 1, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6, paddingVertical: 12 },
     tabLabel:    { fontSize: 13, fontWeight: "600" },
     tabBadge:    { borderRadius: 10, paddingHorizontal: 7, paddingVertical: 2 },
     tabBadgeTxt: { fontSize: 11, fontWeight: "700" },
 
-    // List
     listContent: { paddingHorizontal: 12, paddingBottom: 16, paddingTop: 8 },
 
-    // Cards
     card:        { backgroundColor: SURFACE, borderRadius: 12, borderWidth: 1, borderColor: BORDER },
     cardRow:     { flexDirection: "row", alignItems: "center", paddingHorizontal: 12, paddingVertical: 12, gap: 10 },
     serial:      { width: 24, height: 24, borderRadius: 6, alignItems: "center", justifyContent: "center", flexShrink: 0 },
@@ -803,14 +757,24 @@ function styles(colors: any, isDark: boolean) {
     roleTxt:     { fontSize: 11, fontWeight: "600" },
     verBadge:    { backgroundColor: "#D1FAE5", borderRadius: 5, paddingHorizontal: 8, paddingVertical: 3 },
     verTxt:      { fontSize: 11, fontWeight: "600", color: "#065F46" },
-    removeBtn:   { flexDirection: "row", alignItems: "center", gap: 4, backgroundColor: "#EF4444", borderRadius: 6, paddingHorizontal: 10, paddingVertical: 6 },
-    removeTxt:   { color: "#fff", fontSize: 11, fontWeight: "700" },
-    softBadge:   { backgroundColor: "#F3E8FF", borderRadius: 5, paddingHorizontal: 8, paddingVertical: 3 },
-    softBadgeTxt:{ fontSize: 11, fontWeight: "700", color: "#9333EA" },
-    restoreBtn:  { flexDirection: "row", alignItems: "center", gap: 4, backgroundColor: "#16A34A", borderRadius: 6, paddingHorizontal: 10, paddingVertical: 6 },
-    restoreTxt:  { color: "#fff", fontSize: 11, fontWeight: "700" },
 
-    // Pagination
+    // ── CHANGED: icon-only delete button ──
+    deleteIconBtn: {
+      width: 32,
+      height: 32,
+      borderRadius: 8,
+      borderWidth: 1,
+      borderColor: "#FCA5A5",
+      backgroundColor: "#FEF2F2",
+      alignItems: "center",
+      justifyContent: "center",
+    },
+
+    softBadge:    { backgroundColor: "#F3E8FF", borderRadius: 5, paddingHorizontal: 8, paddingVertical: 3 },
+    softBadgeTxt: { fontSize: 11, fontWeight: "700", color: "#9333EA" },
+    restoreBtn:   { flexDirection: "row", alignItems: "center", gap: 4, backgroundColor: "#16A34A", borderRadius: 6, paddingHorizontal: 10, paddingVertical: 6 },
+    restoreTxt:   { color: "#fff", fontSize: 11, fontWeight: "700" },
+
     footer:      { flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 12, paddingVertical: 12, borderTopWidth: 1, flexWrap: "wrap", gap: 8 },
     footerCount: { fontSize: 12 },
     pageRow:     { flexDirection: "row", alignItems: "center", gap: 4, flexWrap: "wrap" },
@@ -825,14 +789,12 @@ function styles(colors: any, isDark: boolean) {
     pageTxt:     { fontSize: 12 },
     navDis:      { opacity: 0.3 },
 
-    // States
     center:      { alignItems: "center", justifyContent: "center", gap: 8, padding: 40, minHeight: 220 },
     emptyIcon:   { width: 72, height: 72, borderRadius: 20, alignItems: "center", justifyContent: "center" },
     centerTxt:   { fontSize: 13 },
     retryBtn:    { paddingHorizontal: 18, paddingVertical: 8, borderRadius: 8, marginTop: 4 },
     retryTxt:    { color: "#fff", fontWeight: "600", fontSize: 13 },
 
-    // Delete confirm modal
     overlay:     { flex: 1, backgroundColor: "rgba(0,0,0,0.55)", alignItems: "center", justifyContent: "center" },
     mCard:       { width: "88%", borderRadius: 16, padding: 20, shadowColor: "#000", shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.2, shadowRadius: 12, elevation: 12 },
     mHead:       { flexDirection: "row", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 12 },
@@ -845,19 +807,18 @@ function styles(colors: any, isDark: boolean) {
     mAction:     { flex: 1.4, borderRadius: 8, paddingVertical: 12, alignItems: "center" },
     mActionTxt:  { color: "#fff", fontWeight: "700", fontSize: 14 },
 
-    // Patient info modal
-    infoCard:       { width: "92%", maxHeight: "82%", borderRadius: 16, overflow: "hidden", shadowColor: "#000", shadowOffset: { width: 0, height: 6 }, shadowOpacity: 0.25, shadowRadius: 16, elevation: 16 },
-    infoHeader:     { flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 18, paddingVertical: 14, borderBottomWidth: 1 },
-    infoTitle:      { fontSize: 16, fontWeight: "800" },
-    infoCloseBtn:   { width: 28, height: 28, borderRadius: 8, alignItems: "center", justifyContent: "center" },
-    infoScroll:     { paddingHorizontal: 16, paddingTop: 14, paddingBottom: 20, gap: 10 },
-    infoSectionRow: { flexDirection: "row", alignItems: "center", gap: 8, marginBottom: 4 },
-    infoSectionLine:{ width: 3, height: 16, borderRadius: 2 },
+    infoCard:        { width: "92%", maxHeight: "82%", borderRadius: 16, overflow: "hidden", shadowColor: "#000", shadowOffset: { width: 0, height: 6 }, shadowOpacity: 0.25, shadowRadius: 16, elevation: 16 },
+    infoHeader:      { flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 18, paddingVertical: 14, borderBottomWidth: 1 },
+    infoTitle:       { fontSize: 16, fontWeight: "800" },
+    infoCloseBtn:    { width: 28, height: 28, borderRadius: 8, alignItems: "center", justifyContent: "center" },
+    infoScroll:      { paddingHorizontal: 16, paddingTop: 14, paddingBottom: 20, gap: 10 },
+    infoSectionRow:  { flexDirection: "row", alignItems: "center", gap: 8, marginBottom: 4 },
+    infoSectionLine: { width: 3, height: 16, borderRadius: 2 },
     infoSectionTitle:{ fontSize: 13, fontWeight: "700" },
-    infoRow:        { flexDirection: "row", gap: 10 },
-    infoCol:        { flex: 1 },
-    infoField:      { borderWidth: 1, borderRadius: 8, paddingHorizontal: 12, paddingVertical: 10, marginBottom: 0 },
-    infoLabel:      { fontSize: 10, fontWeight: "600", marginBottom: 3, textTransform: "uppercase", letterSpacing: 0.5 },
-    infoValue:      { fontSize: 13, fontWeight: "500" },
+    infoRow:         { flexDirection: "row", gap: 10 },
+    infoCol:         { flex: 1 },
+    infoField:       { borderWidth: 1, borderRadius: 8, paddingHorizontal: 12, paddingVertical: 10, marginBottom: 0 },
+    infoLabel:       { fontSize: 10, fontWeight: "600", marginBottom: 3, textTransform: "uppercase", letterSpacing: 0.5 },
+    infoValue:       { fontSize: 13, fontWeight: "500" },
   });
 }

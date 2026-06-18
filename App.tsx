@@ -1,8 +1,7 @@
-import AsyncStorage from "@react-native-async-storage/async-storage";
+// App.tsx
 import { NavigationContainer } from "@react-navigation/native";
 import { createNativeStackNavigator } from "@react-navigation/native-stack";
-import React, { useEffect, useState } from "react";
-import { ActivityIndicator, View } from "react-native";
+import React from "react";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { ThemeLanguageProvider } from "./context/LangContext";
 
@@ -13,7 +12,6 @@ import LoginScreen from "./screens/LoginScreen";
 import SignupScreen from "./screens/SignupScreen";
 
 // ── Main (shared with Corporate Admin) ───────────────────────────────────────
-import HomeScreen from "./screens/HomeScreen";
 import InsuranceScreen from "./screens/InsuranceScreen";
 import PanelScreen from "./screens/PanelScreen";
 import ProfileScreen from "./screens/ProfileScreen";
@@ -45,120 +43,34 @@ import WithdrawalsScreen from "./app/system-admin/withdrawals";
 import AddSubAdminScreen from "./app/corporate-admin/add-sub-admin";
 import ApiSettingsScreen from "./app/corporate-admin/api-settings";
 import CoverletterScreen from "./app/corporate-admin/cover-letter";
-import CorporateAdminHomeScreen from "./app/corporate-admin/home";
 import SubAdminDashboardScreen from "./app/corporate-admin/sub-admin-dashboard";
 
-// ── Navigator ─────────────────────────────────────────────────────────────────
-export type RootStackParamList = {
-  // Auth
-  SplashVideo:    { nextRoute: keyof RootStackParamList };
-  Login:          undefined;
-  Signup:         undefined;
-  ForgotPassword: undefined;
+// ── Shared ────────────────────────────────────────────────────────────────────
 
-  // Main (shared with Corporate Admin)
-  Home:      undefined;
-  Panel:     undefined;
-  Profile:   undefined;
-  Insurance: undefined;
-  Reports:   undefined;
-  Settings:  undefined;
-
-  // System Admin
-  SystemAdminHome:     undefined;
-  Organizations:       undefined;
-  ActivityLog:         undefined;
-  BlockUsers:          undefined;
-  DeletePatient:       undefined;
-  PermDelete:          undefined;
-  HospitalGroup:       undefined;
-  AccessRights:        undefined;
-  ManageFPin:          undefined;
-  SendCoins:           undefined;
-  Withdrawals:         undefined;
-  MedicalCases:        undefined;
-  Approvals:           undefined;
-  Discounts:           undefined;
-  OtpBypass:           undefined;
-  CreateAccount:       undefined;
-  FinancialReports:    undefined;
-  SystemAdminProfile:  undefined;
-  SystemAdminSettings: undefined;
-
-  // Corporate Admin (unique screens only)
-  CorporateAdminHome: undefined;
-  Coverletter:        undefined;
-  SubAdminDashboard:  undefined;
-  AddSubAdmin:        undefined;
-  ApiSettings:        undefined;
-};
+// ── Types ─────────────────────────────────────────────────────────────────────
+import type { RootStackParamList } from "./navigation/types";
+export type { RootStackParamList };
 
 const Stack = createNativeStackNavigator<RootStackParamList>();
 
 export default function App() {
-  const [ready, setReady] = useState(false);
-  const [postSplashRoute, setPostSplashRoute] =
-    useState<keyof RootStackParamList>("Login");
-
-  useEffect(() => {
-    (async () => {
-      try {
-        const token = await AsyncStorage.getItem("fdh_access_token");
-        const role  = await AsyncStorage.getItem("fdh_role");
-        if (token) {
-          if (role === "System Admin") {
-            setPostSplashRoute("SystemAdminHome");
-          } else if (role === "Corporate Admin") {
-            setPostSplashRoute("CorporateAdminHome");
-          } else {
-            setPostSplashRoute("Home");
-          }
-        } else {
-          setPostSplashRoute("Login");
-        }
-      } catch (e) {
-        console.warn("Boot error:", e);
-        setPostSplashRoute("Login");
-      } finally {
-        setReady(true);
-      }
-    })();
-  }, []);
-
-  if (!ready) {
-    return (
-      <SafeAreaProvider>
-        <ThemeLanguageProvider>
-          <View style={{ flex: 1, justifyContent: "center", alignItems: "center" }}>
-            <ActivityIndicator size="large" color="#2563eb" />
-          </View>
-        </ThemeLanguageProvider>
-      </SafeAreaProvider>
-    );
-  }
-
   return (
     <SafeAreaProvider>
       <ThemeLanguageProvider>
         <NavigationContainer>
           <Stack.Navigator
             initialRouteName="SplashVideo"
-            screenOptions={{ headerShown: false, animation: "fade" }}
+            screenOptions={{ headerShown: false, animation: "slide_from_right" }}
           >
             {/* ── Splash ── */}
-            <Stack.Screen
-              name="SplashVideo"
-              component={SplashVideoScreen}
-              initialParams={{ nextRoute: postSplashRoute }}
-            />
+            <Stack.Screen name="SplashVideo" component={SplashVideoScreen} />
 
             {/* ── Auth ── */}
             <Stack.Screen name="Login"          component={LoginScreen} />
             <Stack.Screen name="Signup"         component={SignupScreen} />
             <Stack.Screen name="ForgotPassword" component={ForgotPasswordScreen} />
 
-            {/* ── Main (shared with Corporate Admin) ── */}
-            <Stack.Screen name="Home"      component={HomeScreen} />
+            {/* ── Shared ── */}
             <Stack.Screen name="Panel"     component={PanelScreen} />
             <Stack.Screen name="Profile"   component={ProfileScreen} />
             <Stack.Screen name="Insurance" component={InsuranceScreen} />
@@ -187,10 +99,12 @@ export default function App() {
             <Stack.Screen name="SystemAdminSettings" component={SystemAdminSettingsScreen} />
 
             {/* ── Corporate Admin (unique screens only) ── */}
-            <Stack.Screen name="CorporateAdminHome" component={CorporateAdminHomeScreen} />
             <Stack.Screen name="Coverletter"        component={CoverletterScreen} />
             <Stack.Screen name="SubAdminDashboard"  component={SubAdminDashboardScreen} />
             <Stack.Screen name="AddSubAdmin"        component={AddSubAdminScreen} />
+            <Stack.Screen name="CorporateInsurance" component={CorporateInsuranceScreen} />
+            <Stack.Screen name="CorporateReports"   component={CorporateReportsScreen} />
+            <Stack.Screen name="CorporateProfile"   component={CorporateProfileScreen} />
             <Stack.Screen name="ApiSettings"        component={ApiSettingsScreen} />
 
           </Stack.Navigator>

@@ -348,8 +348,7 @@ export default function PermanentlyDeleteScreen() {
             onPress={() => { setConfirmTarget(r); setConfirmOpen(true); }}
             activeOpacity={0.8}
           >
-            <Ionicons name="trash-outline" size={11} color="#fff" />
-            <Text style={s.deleteBtnTxt}>Remove Data</Text>
+            <Ionicons name="trash-outline" size={18} color="#EF4444" />
           </TouchableOpacity>
         </View>
       </View>
@@ -381,7 +380,7 @@ export default function PermanentlyDeleteScreen() {
             <Ionicons name="search-outline" size={15} color={MUTED} />
             <TextInput
               style={[s.searchInput, { color: TEXT }]}
-              placeholder="Search by FDH ID or Name…"
+              placeholder="Search by FDH ID or Name"
               placeholderTextColor={MUTED}
               value={search}
               onChangeText={v => { setSearch(v); setPage(1); }}
@@ -651,7 +650,7 @@ function styles(colors: any, isDark: boolean) {
     roleTxt:     { fontSize: 11, fontWeight: "600" },
     verBadge:    { backgroundColor: "#D1FAE5", borderRadius: 5, paddingHorizontal: 8, paddingVertical: 3 },
     verTxt:      { fontSize: 11, fontWeight: "600", color: "#065F46" },
-    deleteBtn:   { flexDirection: "row", alignItems: "center", gap: 4, backgroundColor: "#EF4444", borderRadius: 6, paddingHorizontal: 10, paddingVertical: 6 },
+    deleteBtn: { padding: 6 },
     deleteBtnTxt:{ color: "#fff", fontSize: 11, fontWeight: "700" },
 
     // Pagination footer
