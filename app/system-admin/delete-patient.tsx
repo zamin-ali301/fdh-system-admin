@@ -758,8 +758,8 @@ export default function DeletePatientScreen() {
             <View style={[s.infoCard, { backgroundColor: SURFACE }]}>
               <View style={[s.infoHeader, { borderBottomColor: BORDER }]}>
                 <Text style={[s.infoTitle, { color: TEXT }]}>Patient Information</Text>
-                <TouchableOpacity onPress={() => setInfoOpen(false)} style={[s.infoCloseBtn, { backgroundColor: isDark ? "#273449" : "#F1F5F9" }]}>
-                  <Ionicons name="close" size={16} color={MUTED} />
+                <TouchableOpacity onPress={() => setInfoOpen(false)} style={[s.infoCloseBtn, { backgroundColor: "#FCA5A5"}]}>
+                  <Ionicons name="close" size={16} color="#B91C1C" />
                 </TouchableOpacity>
               </View>
               <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={s.infoScroll}>
@@ -893,7 +893,7 @@ function styles(colors: any, isDark: boolean) {
     infoCard:        { width: "92%", maxHeight: "82%", borderRadius: 16, overflow: "hidden", shadowColor: "#000", shadowOffset: { width: 0, height: 6 }, shadowOpacity: 0.25, shadowRadius: 16, elevation: 16 },
     infoHeader:      { flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 18, paddingVertical: 14, borderBottomWidth: 1 },
     infoTitle:       { fontSize: 16, fontWeight: "800" },
-    infoCloseBtn:    { width: 28, height: 28, borderRadius: 8, alignItems: "center", justifyContent: "center" },
+    infoCloseBtn:    { width: 28, height: 28, borderRadius: 16, alignItems: "center", justifyContent: "center", backgroundColor: "#da5b5b" },
     infoScroll:      { paddingHorizontal: 16, paddingTop: 14, paddingBottom: 20, gap: 10 },
     infoSectionRow:  { flexDirection: "row", alignItems: "center", gap: 8, marginBottom: 4 },
     infoSectionLine: { width: 3, height: 16, borderRadius: 2 },

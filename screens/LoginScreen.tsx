@@ -3,23 +3,23 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useNavigation } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import {
-  createUserWithEmailAndPassword,
-  signInWithEmailAndPassword,
+    createUserWithEmailAndPassword,
+    signInWithEmailAndPassword,
 } from "firebase/auth";
 import { doc, setDoc } from "firebase/firestore";
 import React, { useState } from "react";
 import {
-  ActivityIndicator,
-  Alert,
-  Image,
-  KeyboardAvoidingView,
-  Platform,
-  ScrollView,
-  StyleSheet,
-  Text,
-  TextInput,
-  TouchableOpacity,
-  View,
+    ActivityIndicator,
+    Alert,
+    Image,
+    KeyboardAvoidingView,
+    Platform,
+    ScrollView,
+    StyleSheet,
+    Text,
+    TextInput,
+    TouchableOpacity,
+    View,
 } from "react-native";
 import Ionicons from "react-native-vector-icons/Ionicons";
 import type { RootStackParamList } from "../App";
@@ -31,9 +31,14 @@ const API_BASE = "http://68.178.167.169/fdh";
 type NavProp = NativeStackNavigationProp<RootStackParamList>;
 
 // ─── Role Config ──────────────────────────────────────────────────────────────
+// Hospital Admin = "Sub-System Admin" in the backend (confirmed via swagger:
+// SubSystemAdmin/register summary — "Assigns Sub-System Admin (RoleId 3) and
+// Patient (RoleId 4) roles." Also referenced in HospitalGroup/{groupId}/AddHospital
+// as "the Hospital Admin (Sub-System Admin) FHIR pattern".)
 const ROLE_CONFIGS = [
-  { roleId: 2,  roleName: "System Admin",    screen: "SystemAdminHome"    },
-  { roleId: 12, role: "Corporate Admin", roleName: "Corporate Admin", screen: "Home" },
+  { roleId: 2,  role: "System Admin",     roleName: "System Admin",    screen: "SystemAdminHome"   },
+  { roleId: 12, role: "Corporate Admin",  roleName: "Corporate Admin", screen: "Home"               },
+  { roleId: 3,  role: "Sub-System Admin", roleName: "Hospital Admin",  screen: "HospitalAdminHome"  },
 ] as const;
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
@@ -114,8 +119,9 @@ export default function LoginScreen() {
 
       // Test all combinations to find what works
       const attempts = [
-        { roleId: 2,  role: "System Admin",    roleName: "System Admin",    screen: "SystemAdminHome"    },
-        { roleId: 12, role: "Corporate Admin", roleName: "Corporate Admin", screen: "Home" },
+        { roleId: 2,  role: "System Admin",     roleName: "System Admin",    screen: "SystemAdminHome"  },
+        { roleId: 12, role: "Corporate Admin",  roleName: "Corporate Admin", screen: "Home"              },
+        { roleId: 3,  role: "Sub-System Admin", roleName: "Hospital Admin",  screen: "HospitalAdminHome" },
       ];
 
       let successData: any = null;
@@ -247,7 +253,7 @@ export default function LoginScreen() {
 
       Alert.alert(
         "Login Failed",
-        "Invalid credentials or your account does not have System Admin / Corporate Admin access."
+        "Please check your internet connection and try again.",
       );
 
     } catch (e: any) {
@@ -273,7 +279,7 @@ export default function LoginScreen() {
           <Image
             source={require("../assets/images/icon.png")}
             style={styles.logo}
-            resizeMode="contain"
+            resizeMode="contain" 
           />
         </View>
 

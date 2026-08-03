@@ -817,19 +817,38 @@ export default function HospitalGroupScreen() {
                       <Text style={s.m2EmptyTxt}>No admins yet</Text>
                     </View>
                   ) : (
-                    curAdmins
-                      .filter(a => !adminSearch || a.fullName.toLowerCase().includes(adminSearch.toLowerCase()))
-                      .map((a, i) => (
+                    (() => {
+                      const q = adminSearch.trim().toLowerCase();
+                      const filtered = curAdmins.filter(a =>
+                        !q ||
+                        a.fullName.toLowerCase().includes(q) ||
+                        (a.fdhId ?? "").toLowerCase().includes(q)
+                      );
+                      if (filtered.length === 0) {
+                        return (
+                          <View style={s.m2EmptyRow}>
+                            <Ionicons name="search-outline" size={18} color={isDark ? "#334155" : "#CBD5E1"} />
+                            <Text style={s.m2EmptyTxt}>No admins match "{adminSearch}"</Text>
+                          </View>
+                        );
+                      }
+                      return filtered.map((a, i) => (
                         <View key={i} style={s.m2Item}>
                           <View style={[s.m2Avatar, { backgroundColor: avatarColor(a.fullName) }]}>
                             <Text style={s.m2AvatarTxt}>{initials(a.fullName)}</Text>
                           </View>
-                          <Text style={s.m2ItemName} numberOfLines={1}>{a.fullName}</Text>
+                          <View style={{ flex: 1 }}>
+                            <Text style={s.m2ItemName} numberOfLines={1}>{a.fullName}</Text>
+                            {!!a.fdhId && (
+                              <Text style={s.m2ItemSub} numberOfLines={1}>{a.fdhId}</Text>
+                            )}
+                          </View>
                           <TouchableOpacity style={s.m2TrashBtn} onPress={() => removeAdmin(a.userId)}>
                             <Ionicons name="trash-outline" size={14} color="#EF4444" />
                           </TouchableOpacity>
                         </View>
-                      ))
+                      ));
+                    })()
                   )}
                 </View>
 
@@ -1118,7 +1137,8 @@ function styles(colors: any, isDark: boolean) {
     },
     m2Avatar: { width:34, height:34, borderRadius:17, alignItems:"center", justifyContent:"center", flexShrink:0 },
     m2AvatarTxt: { fontSize:11, fontWeight:"800", color:"#1E293B" },
-    m2ItemName:  { flex:1, fontSize:13, fontWeight:"600", color:TEXT },
+    m2ItemName:  { fontSize:13, fontWeight:"600", color:TEXT },
+    m2ItemSub:   { fontSize:11, color:MUTED, marginTop:1 },
     m2TrashBtn: {
       width:30, height:30, borderRadius:8,
       backgroundColor:"#FEE2E2", alignItems:"center", justifyContent:"center", flexShrink:0,

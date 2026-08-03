@@ -4,15 +4,15 @@ import { useNavigation } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import React, { useCallback, useEffect, useState } from "react";
 import {
-    ActivityIndicator,
-    FlatList,
-    Modal,
-    RefreshControl,
-    ScrollView,
-    StyleSheet,
-    Text,
-    TouchableOpacity,
-    View,
+  ActivityIndicator,
+  FlatList,
+  Modal,
+  RefreshControl,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TouchableOpacity,
+  View,
 } from "react-native";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import Ionicons from "react-native-vector-icons/Ionicons";
@@ -185,19 +185,47 @@ export default function FdhWalletCardsScreen() {
   const renderCaseCard = ({ item }: { item: InsuranceCaseDto }) => {
     const statusKey = (item.status ?? "").toUpperCase();
     const badge = STATUS_COLORS[statusKey] ?? { bg: "#F1F5F9", text: "#475569" };
+
+    // metadata is untyped from the API; pull a display name out of it if present
+    const meta: any = (item as any).metadata;
+    const displayName =
+      meta?.name ??
+      meta?.patientName ??
+      meta?.employeeName ??
+      meta?.fullName ??
+      "—";
+
     return (
       <TouchableOpacity
         activeOpacity={0.7}
         onPress={() => setSelectedCase(item)}
         style={[s.rowCard, { backgroundColor: SURFACE, borderColor: BORDER }]}
       >
-        <Text style={[s.rowCaseId, { color: TEXT }]} numberOfLines={1}>
-          {item.caseFundId}
-        </Text>
-        <View style={[s.statusPill, { backgroundColor: badge.bg }]}>
-          <Text style={[s.statusPillTxt, { color: badge.text }]}>
-            {item.status ?? "—"}
-          </Text>
+        <View style={{ flex: 1, marginRight: 8 }}>
+          <View style={s.rowTopLine}>
+            <Text style={[s.rowCaseId, { color: TEXT }]} numberOfLines={1}>
+              {displayName}
+            </Text>
+            <View style={[s.statusPill, { backgroundColor: badge.bg }]}>
+              <Text style={[s.statusPillTxt, { color: badge.text }]}>
+                {item.status ?? "—"}
+              </Text>
+            </View>
+          </View>
+
+          <View style={s.rowMetaLine}>
+            <Text style={[s.rowMetaLabel, { color: MUTED }]}>Case Type: </Text>
+            <Text style={[s.rowMetaValue, { color: TEXT }]} numberOfLines={1}>
+              {item.caseType ?? "—"}
+            </Text>
+          </View>
+
+          <View style={s.rowMetaLine}>
+            <Text style={[s.rowMetaLabel, { color: MUTED }]}>Case Key: </Text>
+            <Text style={[s.rowMetaValue, { color: TEXT }]} numberOfLines={1}>
+              {item.caseKey ?? "—"}
+            </Text>
+          </View>
         </View>
       </TouchableOpacity>
     );
@@ -600,6 +628,19 @@ function makeStyles(TEXT: string, MUTED: string, SURFACE: string, BORDER: string
       paddingVertical: 14,
       marginBottom: 10,
     },
+    rowTopLine: {
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "space-between",
+      marginBottom: 6,
+    },
+    rowMetaLine: {
+      flexDirection: "row",
+      alignItems: "center",
+      marginTop: 2,
+    },
+    rowMetaLabel: { fontSize: 11, fontWeight: "600" },
+    rowMetaValue: { fontSize: 11, fontWeight: "500", flexShrink: 1 },
     rowCaseId: { fontSize: 12, fontWeight: "600", flex: 1, marginRight: 8 },
     statusPill: { paddingHorizontal: 8, paddingVertical: 3, borderRadius: 10 },
     statusPillTxt: { fontSize: 9, fontWeight: "800", letterSpacing: 0.4 },

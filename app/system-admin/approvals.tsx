@@ -111,27 +111,83 @@ const getInitials = (name: string) => {
   return (parts[0][0] + parts[1][0]).toUpperCase();
 };
 
+// ── FIX: extractList/extractTotal were only checking a short, fixed list of
+// key names (data.items, data.users, items, users, result…). When the
+// unapproved-users-by-role response wraps its array under a different key
+// (e.g. data.unapprovedUsers, data.records, data.pendingUsers), extractTotal
+// still finds the count field fine — hence the header showing "336 records"
+// — but extractList silently returns [] because none of the hardcoded names
+// matched, so the table (and search, which reuses the same call) always came
+// back empty. This now searches nested keys generically instead of a fixed
+// list, the same approach already used on the other admin screens.
 const extractList = (json: any): any[] => {
-  if (Array.isArray(json?.data?.items)) return json.data.items;
-  if (Array.isArray(json?.data?.users)) return json.data.users;
-  if (Array.isArray(json?.data))        return json.data;
-  if (Array.isArray(json?.items))       return json.items;
-  if (Array.isArray(json?.users))       return json.users;
-  if (Array.isArray(json?.result))      return json.result;
-  if (Array.isArray(json))              return json;
+  if (Array.isArray(json?.data?.items))     return json.data.items;
+  if (Array.isArray(json?.data?.users))     return json.data.users;
+  if (Array.isArray(json?.data?.records))   return json.data.records;
+  if (Array.isArray(json?.data?.data))      return json.data.data;
+  if (Array.isArray(json?.data))            return json.data;
+  if (Array.isArray(json?.items))           return json.items;
+  if (Array.isArray(json?.users))           return json.users;
+  if (Array.isArray(json?.records))         return json.records;
+  if (Array.isArray(json?.result?.items))   return json.result.items;
+  if (Array.isArray(json?.result))          return json.result;
+  if (Array.isArray(json?.value))           return json.value;
+  if (Array.isArray(json))                  return json;
+
+  // Generic fallback: look one level into `data` for any array key
+  // (covers names like unapprovedUsers, pendingUsers, dependentsList, etc.)
+  if (json?.data && typeof json.data === "object") {
+    for (const k of Object.keys(json.data)) {
+      if (Array.isArray((json.data as any)[k]) && (json.data as any)[k].length > 0) return (json.data as any)[k];
+    }
+    for (const k of Object.keys(json.data)) {
+      if (Array.isArray((json.data as any)[k])) return (json.data as any)[k];
+    }
+  }
+  // Then the same at the top level, in case there's no `data` wrapper at all
+  if (json && typeof json === "object") {
+    for (const k of Object.keys(json)) {
+      if (Array.isArray((json as any)[k]) && (json as any)[k].length > 0) return (json as any)[k];
+    }
+    for (const k of Object.keys(json)) {
+      if (Array.isArray((json as any)[k])) return (json as any)[k];
+    }
+  }
   return [];
 };
 
-const extractTotal = (json: any): number => {
-  return json?.totalCount ?? json?.total ?? json?.data?.totalCount ?? 0;
+const extractTotal = (json: any, fallback = 0): number =>
+  json?.data?.totalCount   ?? json?.data?.TotalCount   ??
+  json?.data?.total        ?? json?.data?.Total        ??
+  json?.data?.totalRecords ?? json?.data?.TotalRecords ??
+  json?.totalCount         ?? json?.TotalCount         ??
+  json?.total              ?? json?.Total              ??
+  json?.totalRecords       ?? json?.TotalRecords       ??
+  json?.result?.totalCount ?? json?.result?.TotalCount ??
+  json?.count              ?? json?.Count              ??
+  fallback;
+
+// Normalizes any role-ish value (string, or object like {id,name}) into a
+// lowercase, letters-only string so matching is resilient to shape/casing
+// differences across API responses (e.g. "Patient", "PATIENT_USER", "Patient User").
+const normalizeRole = (raw: any): string => {
+  if (raw == null) return "";
+  const str =
+    typeof raw === "string" ? raw :
+    typeof raw === "object" ? (raw.name ?? raw.roleName ?? raw.title ?? JSON.stringify(raw)) :
+    String(raw);
+  return str.toLowerCase().replace(/[^a-z]/g, "");
 };
 
+const roleIncludes = (role: string, keyword: string) => normalizeRole(role).includes(keyword);
+
 const PAGE_SIZES = [10, 25, 50, 100];
+const SEARCH_DEBOUNCE_MS = 350;
 
 // ── Shared primitive components (defined OUTSIDE the screen component) ─────────
-// This is the critical fix for approvals.tsx: sub-components defined inside the
-// render function are recreated on every render, causing TextInput to lose focus
-// after each keystroke. Moving them outside (accepting props) fixes this.
+// Sub-components defined inside the render function are recreated on every
+// render, causing TextInput to lose focus after each keystroke. Keeping them
+// outside (accepting props) avoids that.
 
 const StatusBadge = React.memo(({ status, s }: { status: string; s: any }) => {
   const lower = status.toLowerCase();
@@ -165,9 +221,10 @@ interface SearchBarProps {
   border: string;
   muted: string;
   text: string;
+  loading?: boolean;
 }
 const SearchBar = React.memo(({
-  value, onChange, placeholder, s, inputBg, border, muted, text,
+  value, onChange, placeholder, s, inputBg, border, muted, text, loading,
 }: SearchBarProps) => (
   <View style={[s.searchWrap, { backgroundColor: inputBg, borderColor: border }]}>
     <Ionicons name="search-outline" size={14} color={muted} />
@@ -177,12 +234,16 @@ const SearchBar = React.memo(({
       placeholderTextColor={muted}
       value={value}
       onChangeText={onChange}
+      autoCorrect={false}
+      autoCapitalize="none"
     />
-    {value.length > 0 && (
+    {loading ? (
+      <ActivityIndicator size="small" color={muted} />
+    ) : value.length > 0 ? (
       <TouchableOpacity onPress={() => onChange("")}>
         <Ionicons name="close-circle" size={14} color={muted} />
       </TouchableOpacity>
-    )}
+    ) : null}
   </View>
 ));
 
@@ -297,6 +358,7 @@ interface ApprovalCardProps {
   onAction?: () => void;
   actionIcon?: string;
   actionColor?: string;
+  actionLabel?: string;
   s: any;
   text: string;
   muted: string;
@@ -305,7 +367,7 @@ interface ApprovalCardProps {
 }
 const ApprovalCard = React.memo(({
   avatarText, avatarColor, title, subtitle, fields, badge,
-  onAction, actionIcon, actionColor, s, text, muted, border, surface,
+  onAction, actionIcon, actionColor, actionLabel, s, text, muted, border, surface,
 }: ApprovalCardProps) => (
   <View style={[s.card, { backgroundColor: surface, borderColor: border }]}>
     <View style={s.cardHead}>
@@ -318,14 +380,22 @@ const ApprovalCard = React.memo(({
           <Text style={[s.cardSubtitle, { color: muted }]} numberOfLines={1}>{subtitle}</Text>
         ) : null}
       </View>
-      {onAction && (
+      {onAction && actionLabel ? (
+        <TouchableOpacity
+          style={[s.actionBtnLabeled, { backgroundColor: actionColor ?? "#16A34A" }]}
+          onPress={onAction}
+        >
+          <Ionicons name={actionIcon ?? "checkmark"} size={14} color="#fff" />
+          <Text style={s.actionBtnLabeledTxt}>{actionLabel}</Text>
+        </TouchableOpacity>
+      ) : onAction ? (
         <TouchableOpacity
           style={[s.actionBtn, { backgroundColor: actionColor ?? "#16A34A" }]}
           onPress={onAction}
         >
           <Ionicons name={actionIcon ?? "checkmark"} size={18} color="#fff" />
         </TouchableOpacity>
-      )}
+      ) : null}
     </View>
 
     <View style={[s.cardInfoRow, { borderTopColor: border }]}>
@@ -364,46 +434,49 @@ export default function ApprovalsScreen() {
 
   const [tab, setTab] = useState<TabType>("pending");
 
+  // ── Pending tab: server-driven search + pagination ──────────────────────
   const [patients,   setPatients]   = useState<ApprovalItem[]>([]);
   const [doctors,    setDoctors]    = useState<ApprovalItem[]>([]);
   const [orgs,       setOrgs]       = useState<ApprovalItem[]>([]);
   const [pendPag,    setPendPag]    = useState<PagState>({ page: 1, pageSize: 10, total: 0 });
-  const [patSearch,  setPatSearch]  = useState("");
-  const [docSearch,  setDocSearch]  = useState("");
-  const [orgSearch,  setOrgSearch]  = useState("");
+
+  const [pendingSearch,           setPendingSearch]           = useState("");
+  const [debouncedPendingSearch,  setDebouncedPendingSearch]  = useState("");
+  const [pendingSearchLoading,    setPendingSearchLoading]    = useState(false);
+  const pendingFetchSeq = useRef(0);
 
   const [dependents, setDependents] = useState<DependentItem[]>([]);
   const [depPag,     setDepPag]     = useState<PagState>({ page: 1, pageSize: 10, total: 0 });
-  const [depSearch,  setDepSearch]  = useState("");
+  const [depSearch,          setDepSearch]          = useState("");
+  const [debouncedDepSearch, setDebouncedDepSearch]  = useState("");
+  const [depSearchLoading,   setDepSearchLoading]    = useState(false);
+  const depFetchSeq = useRef(0);
 
   const [approvedUsers, setApprovedUsers] = useState<ApprovedUser[]>([]);
   const [appPag,        setAppPag]        = useState<PagState>({ page: 1, pageSize: 10, total: 0 });
-  const [appSearch,     setAppSearch]     = useState("");
-  // Local search for approved tab (submitted on Go / Enter)
-  const [appLocalSearch, setAppLocalSearch] = useState("");
-  // All-users list cached client-side once fetched, so search can fall back
-  // to client-side filtering if the server search request keeps failing.
+  const [appSearch,          setAppSearch]          = useState("");
+  const [debouncedAppSearch, setDebouncedAppSearch]  = useState("");
+  const [appSearchLoading,   setAppSearchLoading]    = useState(false);
+  const appFetchSeq = useRef(0);
   const allApprovedRef = useRef<ApprovedUser[]>([]);
-
-  // ── Caches for search across ALL pending records / dependents ──────
-  // patSearch/docSearch/orgSearch/depSearch only filter the current page's
-  // slice (patients/doctors/orgs/dependents state) unless a search term is
-  // typed, in which case these refs + loaded-state pairs cache the FULL
-  // dataset (fetched once, lazily) so filtering works against everything.
-  const allPendingRef    = useRef<ApprovalItem[]>([]);
-  const allDependentsRef = useRef<DependentItem[]>([]);
-  const [allPendingLoaded,    setAllPendingLoaded]    = useState<ApprovalItem[]>([]);
-  const [allDependentsLoaded, setAllDependentsLoaded] = useState<DependentItem[]>([]);
-  const [pendingSearchLoading,    setPendingSearchLoading]    = useState(false);
-  const [dependentsSearchLoading, setDependentsSearchLoading] = useState(false);
 
   const [loading, setLoading] = useState(true);
   const [error,   setError]   = useState<string | null>(null);
 
   // ── My Approvals -> Pending Approvals ──────────────────────────────────
-  // GET /api/v1/SystemAdmin/unapproved-users-by-role?PageNumber=&PageSize=
-  const fetchUnapprovedUsers = async (page = 1, pageSize = 10): Promise<{ items: ApprovalItem[]; total: number }> => {
-    const params = new URLSearchParams({ PageNumber: String(page), PageSize: String(pageSize) });
+  // GET /api/v1/SystemAdmin/unapproved-users-by-role?PageNumber=&PageSize=&Search=
+  const fetchUnapprovedUsers = async (
+    page = 1,
+    pageSize = 10,
+    search = ""
+  ): Promise<{ items: ApprovalItem[]; total: number }> => {
+    const params = new URLSearchParams({
+      PageNumber: String(page),
+      PageSize: String(pageSize),
+    });
+    const term = search.trim();
+    if (term) params.set("Search", term);
+
     const res = await fetch(
       `${API_BASE}/api/v1/SystemAdmin/unapproved-users-by-role?${params}`,
       { headers: await authHeaders() }
@@ -411,41 +484,56 @@ export default function ApprovalsScreen() {
     if (!res.ok) return { items: [], total: 0 };
     const json = await res.json().catch(() => null);
     const raw = extractList(json);
-    const total = extractTotal(json);
-    const items: ApprovalItem[] = raw.map((u: any) => ({
-      userId:   String(u.userId   ?? u.id   ?? ""),
-      username: u.userName ?? u.username ?? u.fdhId ?? "",
-      name: u.fullName
-              ?? (u.firstName ? `${u.firstName ?? ""} ${u.lastName ?? ""}`.trim() : null)
-              ?? u.name ?? "—",
-      fdhId:  u.fdhId    ?? u.userName ?? u.userId ?? "—",
-      role:   u.roleName ?? u.role ?? u.userRole ?? "—",
-      date:   u.lastActivityDate ?? u.lastLoginDate ?? u.createdAt ?? u.submittedDate ?? u.joinDate ?? "—",
-      email:  u.email    ?? "—",
-      phone:  u.phoneNumber ?? u.phone ?? "—",
-    }));
+    const total = extractTotal(json, raw.length);
+
+    if (__DEV__) {
+      if (raw.length > 0) {
+        console.log("[approvals] raw unapproved-user sample:", JSON.stringify(raw[0]));
+      } else if (total > 0) {
+        // This is exactly the "336 records but empty table" symptom — log the
+        // full response shape so the real array key can be added above.
+        console.log(
+          "[approvals] unapproved-users-by-role: total =", total,
+          "but extractList found 0 items. Response keys:", json ? Object.keys(json) : json,
+          "data keys:", json?.data ? Object.keys(json.data) : null
+        );
+      }
+    }
+
+    const items: ApprovalItem[] = raw.map((u: any) => {
+      const roleRaw = u.roleName ?? u.role ?? u.userRole ?? u.roleTitle ?? u.userRoleName ?? "—";
+      const roleStr = typeof roleRaw === "object" ? (roleRaw?.name ?? roleRaw?.roleName ?? "—") : roleRaw;
+      return {
+        userId:   String(u.userId   ?? u.id   ?? ""),
+        username: u.userName ?? u.username ?? u.fdhId ?? "",
+        name: u.fullName
+                ?? (u.firstName ? `${u.firstName ?? ""} ${u.lastName ?? ""}`.trim() : null)
+                ?? u.name ?? "—",
+        fdhId:  u.fdhId    ?? u.userName ?? u.userId ?? "—",
+        role:   roleStr,
+        date:   u.lastActivityDate ?? u.lastLoginDate ?? u.createdAt ?? u.submittedDate ?? u.joinDate ?? "—",
+        email:  u.email    ?? "—",
+        phone:  u.phoneNumber ?? u.phone ?? "—",
+      };
+    });
     return { items, total: total || items.length };
   };
 
-  // Fetch (and cache) the ENTIRE pending-users list once, for search
-  const fetchAllPendingForSearch = async (): Promise<ApprovalItem[]> => {
-    if (allPendingRef.current.length > 0) return allPendingRef.current;
-    try {
-      setPendingSearchLoading(true);
-      const r = await fetchUnapprovedUsers(1, 1000);
-      allPendingRef.current = r.items;
-      return r.items;
-    } catch {
-      return [];
-    } finally {
-      setPendingSearchLoading(false);
-    }
-  };
-
   // ── My Approvals -> Approve Dependents ─────────────────────────────────
-  // GET /api/v1/Dependent/pending?page=&pageSize=
-  const fetchDependents = async (page = 1, pageSize = 10): Promise<{ items: DependentItem[]; total: number }> => {
-    const params = new URLSearchParams({ page: String(page), pageSize: String(pageSize), sortOrder: "desc" });
+  // GET /api/v1/Dependent/pending?page=&pageSize=&searchFdhId=
+  const fetchDependents = async (
+    page = 1,
+    pageSize = 10,
+    search = ""
+  ): Promise<{ items: DependentItem[]; total: number }> => {
+    const params = new URLSearchParams({
+      page: String(page),
+      pageSize: String(pageSize),
+      sortOrder: "desc",
+    });
+    const term = search.trim();
+    if (term) params.set("searchFdhId", term);
+
     const res = await fetch(
       `${API_BASE}/api/v1/Dependent/pending?${params}`,
       { headers: await authHeaders() }
@@ -453,7 +541,7 @@ export default function ApprovalsScreen() {
     if (!res.ok) return { items: [], total: 0 };
     const json = await res.json().catch(() => null);
     const raw = extractList(json);
-    const total = extractTotal(json);
+    const total = extractTotal(json, raw.length);
     const items: DependentItem[] = raw.map((d: any) => ({
       id:          String(d.id ?? d.dependentId ?? Math.random()),
       name:        d.fullName ?? d.name ?? d.dependentName ?? "—",
@@ -466,21 +554,6 @@ export default function ApprovalsScreen() {
     return { items, total: total || items.length };
   };
 
-  // Fetch (and cache) ALL dependents once, for search
-  const fetchAllDependentsForSearch = async (): Promise<DependentItem[]> => {
-    if (allDependentsRef.current.length > 0) return allDependentsRef.current;
-    try {
-      setDependentsSearchLoading(true);
-      const r = await fetchDependents(1, 1000);
-      allDependentsRef.current = r.items;
-      return r.items;
-    } catch {
-      return [];
-    } finally {
-      setDependentsSearchLoading(false);
-    }
-  };
-
   const mapApprovedUser = (u: any): ApprovedUser => {
     const status =
       u.isPermanentlyBlocked ? "Blocked"  :
@@ -489,6 +562,8 @@ export default function ApprovalsScreen() {
       u.isEnabled === false  ? "Disabled" :
       u.isApproved === false ? "Pending"  :
       "Active";
+    const roleRaw = u.roleName ?? u.role ?? u.userRole ?? "—";
+    const roleStr = typeof roleRaw === "object" ? (roleRaw?.name ?? roleRaw?.roleName ?? "—") : roleRaw;
     return {
       userId:      String(u.userId ?? u.id ?? ""),
       username:    u.userName ?? u.username ?? "",
@@ -496,7 +571,7 @@ export default function ApprovalsScreen() {
               ?? (u.firstName ? `${u.firstName ?? ""} ${u.lastName ?? ""}`.trim() : null)
               ?? u.name ?? "—",
       fdhId:       u.fdhId ?? u.userName ?? "—",
-      role:        u.roleName ?? u.role ?? u.userRole ?? "—",
+      role:        roleStr,
       date:        u.lastActivityDate ?? u.lastLoginDate ?? u.createdAt ?? u.joinDate ?? "—",
       status,
       email:       u.email ?? "—",
@@ -508,16 +583,59 @@ export default function ApprovalsScreen() {
   // ── My Approvals -> Approved Patients (All Users) ──────────────────────
   // POST /api/v1/SystemAdmin/GetAllUsers
   //
-  // Tries several search-field shapes since the backend's expected field
-  // name for the "search" term isn't confirmed; only treats a shape as
-  // successful if it actually returned data, and never assumes the error
-  // response format. Falls back to fetching everything + filtering
-  // client-side if none of the shapes return results.
-  const fetchApprovedUsers = async (page = 1, pageSize = 10, search = ""): Promise<{ items: ApprovedUser[]; total: number }> => {
+  // FIX: the previous version guessed at server-side search field names
+  // (username / userName / search+searchTerm) by trying each body shape and
+  // trusting whichever call returned res.ok with items.length > 0. The bug:
+  // the backend silently ignores unrecognized fields and just returns the
+  // full, UNFILTERED page — so the "search" would frequently succeed but
+  // show every user instead of matching ones. On top of that, the no-term
+  // branch was overwriting the client-side cache (`allApprovedRef.current`)
+  // with only the current page's ~10 items on every load, so by the time a
+  // search ran, the "cache is empty, fetch everything" fallback never
+  // triggered (the cache wasn't empty, just incomplete) and filtering
+  // happened over a handful of rows instead of the full user list.
+  //
+  // Fix: never trust server-side "search" from this endpoint. Fetch the
+  // full user list once (paginated in the background, cached in
+  // allApprovedRef), and always filter client-side against that complete
+  // list — this is deterministic and doesn't depend on unverifiable API
+  // field names.
+  const fetchAllApprovedUsersFlat = async (): Promise<ApprovedUser[]> => {
     const headers = await authHeaders();
+    const FETCH_PAGE_SIZE = 200;
+    const MAX_PAGES = 50; // safety cap (10,000 users)
+    let all: ApprovedUser[] = [];
+    let page = 1;
+
+    while (page <= MAX_PAGES) {
+      const res = await fetch(`${API_BASE}/api/v1/SystemAdmin/GetAllUsers`, {
+        method: "POST",
+        headers,
+        body: JSON.stringify({
+          applicationId: 1,
+          roleId: null,
+          search: null,
+          pageNumber: page,
+          pageSize: FETCH_PAGE_SIZE,
+        }),
+      });
+      if (!res.ok) break;
+      const json = await res.json().catch(() => null);
+      const raw = extractList(json);
+      if (raw.length === 0) break;
+      all = all.concat(raw.map(mapApprovedUser));
+      const total = extractTotal(json, all.length);
+      if (all.length >= total || raw.length < FETCH_PAGE_SIZE) break;
+      page++;
+    }
+    return all;
+  };
+
+  const fetchApprovedUsers = async (page = 1, pageSize = 10, search = ""): Promise<{ items: ApprovedUser[]; total: number }> => {
     const term = search.trim();
 
     if (!term) {
+      const headers = await authHeaders();
       const res = await fetch(`${API_BASE}/api/v1/SystemAdmin/GetAllUsers`, {
         method: "POST",
         headers,
@@ -532,56 +650,14 @@ export default function ApprovalsScreen() {
       if (!res.ok) return { items: [], total: 0 };
       const json = await res.json().catch(() => null);
       const raw = extractList(json);
-      const total = extractTotal(json);
+      const total = extractTotal(json, raw.length);
       const items = raw.map(mapApprovedUser);
-      allApprovedRef.current = items;
       return { items, total: total || items.length };
     }
 
-    const bodies = [
-      { applicationId: 1, roleId: null, username: term,       pageNumber: page, pageSize },
-      { applicationId: 1, roleId: null, userName: term,       pageNumber: page, pageSize },
-      { applicationId: 1, roleId: null, search: term, username: term, searchTerm: term, pageNumber: page, pageSize },
-    ];
-
-    for (const body of bodies) {
-      try {
-        const res = await fetch(`${API_BASE}/api/v1/SystemAdmin/GetAllUsers`, {
-          method: "POST",
-          headers,
-          body: JSON.stringify(body),
-        });
-        if (res.ok) {
-          const json = await res.json().catch(() => null);
-          const raw = extractList(json);
-          const total = extractTotal(json);
-          const items = raw.map(mapApprovedUser);
-          if (items.length > 0 || total > 0) {
-            return { items, total: total || items.length };
-          }
-        }
-      } catch {
-        // network/parse error on this shape — try the next one
-      }
-    }
-
-    // Fallback: fetch everything once (if not already cached) and filter
-    // client-side, so the search bar never hard-fails no matter what the
-    // backend expects.
+    // Search: always filter client-side against the fully-fetched cache.
     if (allApprovedRef.current.length === 0) {
-      try {
-        const res = await fetch(`${API_BASE}/api/v1/SystemAdmin/GetAllUsers`, {
-          method: "POST",
-          headers,
-          body: JSON.stringify({ applicationId: 1, roleId: null, search: null, pageNumber: 1, pageSize: 1000 }),
-        });
-        if (res.ok) {
-          const json = await res.json().catch(() => null);
-          allApprovedRef.current = extractList(json).map(mapApprovedUser);
-        }
-      } catch {
-        // leave cache empty; filtered result below will just be []
-      }
+      allApprovedRef.current = await fetchAllApprovedUsersFlat();
     }
 
     const lower = term.toLowerCase();
@@ -596,6 +672,20 @@ export default function ApprovalsScreen() {
     return { items: filtered.slice(start, start + pageSize), total: filtered.length };
   };
 
+  // Splits a batch of unapproved-user items into patients/doctors/orgs using
+  // the tolerant roleIncludes() matcher, and applies the results to state.
+  const applyPendingSplit = (items: ApprovalItem[], total: number, resetPage?: number) => {
+    const p = items.filter(u => roleIncludes(u.role, "patient"));
+    const d = items.filter(u => roleIncludes(u.role, "doctor") || roleIncludes(u.role, "physician"));
+    const o = items.filter(
+      u => !roleIncludes(u.role, "patient") &&
+           !roleIncludes(u.role, "doctor") &&
+           !roleIncludes(u.role, "physician")
+    );
+    setPatients(p); setDoctors(d); setOrgs(o);
+    setPendPag(prev => ({ ...prev, total, ...(resetPage ? { page: resetPage } : {}) }));
+  };
+
   const fetchAll = useCallback(async (
     pPag = pendPag,
     dPag = depPag,
@@ -605,28 +695,20 @@ export default function ApprovalsScreen() {
     try {
       setLoading(true); setError(null);
       const [pendResult, depResult, appResult] = await Promise.all([
-        fetchUnapprovedUsers(pPag.page, pPag.pageSize),
-        fetchDependents(dPag.page, dPag.pageSize),
+        fetchUnapprovedUsers(pPag.page, pPag.pageSize, ""),
+        fetchDependents(dPag.page, dPag.pageSize, ""),
         fetchApprovedUsers(aPag.page, aPag.pageSize, aSearch),
       ]);
 
-      const p = pendResult.items.filter(u => u.role.toLowerCase().includes("patient"));
-      const d = pendResult.items.filter(u => u.role.toLowerCase().includes("doctor"));
-      const o = pendResult.items.filter(
-        u => !u.role.toLowerCase().includes("patient") && !u.role.toLowerCase().includes("doctor")
-      );
-      setPatients(p); setDoctors(d); setOrgs(o);
-      setPendPag(prev => ({ ...prev, total: pendResult.total }));
+      applyPendingSplit(pendResult.items, pendResult.total);
       setDependents(depResult.items);
       setDepPag(prev => ({ ...prev, total: depResult.total }));
       setApprovedUsers(appResult.items);
       setAppPag(prev => ({ ...prev, total: appResult.total }));
 
-      // Invalidate search caches on a fresh load so they stay in sync
-      allPendingRef.current = [];
-      allDependentsRef.current = [];
-      setAllPendingLoaded([]);
-      setAllDependentsLoaded([]);
+      // Reset search state on a fresh full load
+      setPendingSearch(""); setDebouncedPendingSearch("");
+      setDepSearch(""); setDebouncedDepSearch("");
     } catch (e: any) {
       setError(e?.message ?? "Failed to load");
     } finally {
@@ -636,19 +718,67 @@ export default function ApprovalsScreen() {
 
   useEffect(() => { fetchAll(); }, []);
 
-  // Load full pending dataset whenever any pending-tab search is active
+  // ── Debounce: Pending tab search ────────────────────────────────────────
   useEffect(() => {
-    if (patSearch || docSearch || orgSearch) {
-      fetchAllPendingForSearch().then(setAllPendingLoaded);
-    }
-  }, [patSearch, docSearch, orgSearch]);
+    const t = setTimeout(() => setDebouncedPendingSearch(pendingSearch), SEARCH_DEBOUNCE_MS);
+    return () => clearTimeout(t);
+  }, [pendingSearch]);
 
-  // Load full dependents dataset whenever dependents search is active
   useEffect(() => {
-    if (depSearch) {
-      fetchAllDependentsForSearch().then(setAllDependentsLoaded);
-    }
+    const mySeq = ++pendingFetchSeq.current;
+    setPendingSearchLoading(true);
+    fetchUnapprovedUsers(1, pendPag.pageSize, debouncedPendingSearch)
+      .then(r => {
+        if (mySeq !== pendingFetchSeq.current) return; // stale response, ignore
+        applyPendingSplit(r.items, r.total, 1);
+      })
+      .finally(() => {
+        if (mySeq === pendingFetchSeq.current) setPendingSearchLoading(false);
+      });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [debouncedPendingSearch]);
+
+  // ── Debounce: Dependents tab search ─────────────────────────────────────
+  useEffect(() => {
+    const t = setTimeout(() => setDebouncedDepSearch(depSearch), SEARCH_DEBOUNCE_MS);
+    return () => clearTimeout(t);
   }, [depSearch]);
+
+  useEffect(() => {
+    const mySeq = ++depFetchSeq.current;
+    setDepSearchLoading(true);
+    fetchDependents(1, depPag.pageSize, debouncedDepSearch)
+      .then(r => {
+        if (mySeq !== depFetchSeq.current) return;
+        setDependents(r.items);
+        setDepPag(prev => ({ ...prev, total: r.total, page: 1 }));
+      })
+      .finally(() => {
+        if (mySeq === depFetchSeq.current) setDepSearchLoading(false);
+      });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [debouncedDepSearch]);
+
+  // ── Debounce: Approved/All Users tab search ─────────────────────────────
+  useEffect(() => {
+    const t = setTimeout(() => setDebouncedAppSearch(appSearch), SEARCH_DEBOUNCE_MS);
+    return () => clearTimeout(t);
+  }, [appSearch]);
+
+  useEffect(() => {
+    const mySeq = ++appFetchSeq.current;
+    setAppSearchLoading(true);
+    fetchApprovedUsers(1, appPag.pageSize, debouncedAppSearch)
+      .then(r => {
+        if (mySeq !== appFetchSeq.current) return;
+        setApprovedUsers(r.items);
+        setAppPag(prev => ({ ...prev, total: r.total, page: 1 }));
+      })
+      .finally(() => {
+        if (mySeq === appFetchSeq.current) setAppSearchLoading(false);
+      });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [debouncedAppSearch]);
 
   const handleAccept = (item: ApprovalItem, type: string) => {
     Alert.alert(`Accept ${type}`, `Accept ${item.name}?`, [
@@ -662,7 +792,9 @@ export default function ApprovalsScreen() {
             );
             if (!res.ok) throw new Error(await readErr(res));
             Alert.alert("Success", `${item.name} has been approved.`);
-            fetchAll();
+            fetchUnapprovedUsers(pendPag.page, pendPag.pageSize, debouncedPendingSearch).then(r => {
+              applyPendingSplit(r.items, r.total);
+            });
           } catch (e: any) { Alert.alert("Error", e?.message); }
         },
       },
@@ -690,7 +822,10 @@ export default function ApprovalsScreen() {
               if (!fallback.ok) throw new Error(await readErr(fallback));
             }
             Alert.alert("Success", `${dep.name} has been approved.`);
-            fetchAll();
+            fetchDependents(depPag.page, depPag.pageSize, debouncedDepSearch).then(r => {
+              setDependents(r.items);
+              setDepPag(prev => ({ ...prev, total: r.total }));
+            });
           } catch (e: any) { Alert.alert("Error", e?.message); }
         },
       },
@@ -699,106 +834,28 @@ export default function ApprovalsScreen() {
 
   const s = styles(colors, isDark);
 
-  // Shared style props object passed down to avoid recreating on each render
   const sharedProps = { s, text: TEXT, muted: MUTED, border: BORDER, surface: SURFACE, primary: PRIMARY, inputBg: INPUT_BG, isDark };
 
-  // ── Client-side filtered lists search the FULL cached dataset when a
-  // search term is present (falling back to the current page's data when
-  // the cache hasn't loaded yet or the search box is empty).
-  const pendingSearchActive = !!(patSearch || docSearch || orgSearch);
-  // De-duplicate by userId (falling back to username+fdhId) so cached search
-  // results and current-page data can never produce duplicate keys downstream.
-  const pendingSource: ApprovalItem[] = (() => {
-    const raw = pendingSearchActive && allPendingLoaded.length > 0
-      ? allPendingLoaded
-      : [...patients, ...doctors, ...orgs];
-    const seen = new Set<string>();
-    const deduped: ApprovalItem[] = [];
-    for (const item of raw) {
-      const k = item.userId || `${item.username}-${item.fdhId}`;
-      if (seen.has(k)) continue;
-      seen.add(k);
-      deduped.push(item);
-    }
-    return deduped;
-  })();
-
-  const filteredPatients = (patSearch ? pendingSource : patients).filter(d => {
-    if (patSearch && !d.role.toLowerCase().includes("patient")) return false;
-    const q = patSearch.toLowerCase();
-    return (
-      d.name.toLowerCase().includes(q) ||
-      d.fdhId.toLowerCase().includes(q) ||
-      d.email.toLowerCase().includes(q)
-    );
-  });
-  const filteredDoctors = (docSearch ? pendingSource : doctors).filter(d => {
-    if (docSearch && !d.role.toLowerCase().includes("doctor")) return false;
-    const q = docSearch.toLowerCase();
-    return (
-      d.name.toLowerCase().includes(q) ||
-      d.fdhId.toLowerCase().includes(q)
-    );
-  });
-  const filteredOrgs = (orgSearch ? pendingSource : orgs).filter(d => {
-    if (orgSearch) {
-      const r = d.role.toLowerCase();
-      if (r.includes("patient") || r.includes("doctor")) return false;
-    }
-    const q = orgSearch.toLowerCase();
-    return (
-      d.name.toLowerCase().includes(q) ||
-      d.fdhId.toLowerCase().includes(q)
-    );
-  });
-
-  const dependentsSource: DependentItem[] =
-    depSearch && allDependentsLoaded.length > 0 ? allDependentsLoaded : dependents;
-
-  const filteredDependents = dependentsSource.filter(
-    d =>
-      d.name.toLowerCase().includes(depSearch.toLowerCase()) ||
-      d.patientName.toLowerCase().includes(depSearch.toLowerCase()) ||
-      d.fdhId.toLowerCase().includes(depSearch.toLowerCase())
-  );
-
-  // Approved tab server-search handler — always fetches page 1 explicitly
-  // (rather than relying on async state) so a search fired while on page 3+
-  // never requests page 3 of the new filtered result set.
-  const doAppSearch = () => {
-    const term = appLocalSearch;
-    setAppSearch(term);
-    setAppPag(prev => ({ ...prev, page: 1 }));
-    fetchApprovedUsers(1, appPag.pageSize, term).then(r => {
-      setApprovedUsers(r.items);
-      setAppPag(prev => ({ ...prev, total: r.total, page: 1 }));
-    });
-  };
+  const filteredPatients = patients;
+  const filteredDoctors  = doctors;
+  const filteredOrgs     = orgs;
+  const filteredDependents = dependents;
 
   const handlePendPageSize = (ps: number) => {
-    const next = { ...pendPag, pageSize: ps, page: 1 };
-    setPendPag(next);
-    fetchUnapprovedUsers(1, ps).then(r => {
-      const p = r.items.filter(u => u.role.toLowerCase().includes("patient"));
-      const d = r.items.filter(u => u.role.toLowerCase().includes("doctor"));
-      const o = r.items.filter(u => !u.role.toLowerCase().includes("patient") && !u.role.toLowerCase().includes("doctor"));
-      setPatients(p); setDoctors(d); setOrgs(o);
-      setPendPag(prev => ({ ...prev, total: r.total }));
+    setPendPag(prev => ({ ...prev, pageSize: ps, page: 1 }));
+    fetchUnapprovedUsers(1, ps, debouncedPendingSearch).then(r => {
+      applyPendingSplit(r.items, r.total, 1);
     });
   };
 
   const handlePendPage = (p: number) => {
     setPendPag(prev => ({ ...prev, page: p }));
-    fetchUnapprovedUsers(p, pendPag.pageSize).then(r => {
-      const pts = r.items.filter(u => u.role.toLowerCase().includes("patient"));
-      const dcs = r.items.filter(u => u.role.toLowerCase().includes("doctor"));
-      const ors = r.items.filter(u => !u.role.toLowerCase().includes("patient") && !u.role.toLowerCase().includes("doctor"));
-      setPatients(pts); setDoctors(dcs); setOrgs(ors);
-      setPendPag(prev => ({ ...prev, total: r.total }));
+    fetchUnapprovedUsers(p, pendPag.pageSize, debouncedPendingSearch).then(r => {
+      applyPendingSplit(r.items, r.total);
     });
   };
 
-  const pendingCount = patients.length + doctors.length + orgs.length;
+  const pendingCount = pendPag.total;
 
   const TABS: { key: TabType; label: string; count: number }[] = [
     { key: "pending",    label: "Pending",    count: pendingCount },
@@ -875,23 +932,17 @@ export default function ApprovalsScreen() {
             {/* ── PENDING TAB ── */}
             {tab === "pending" && (
               <>
+                <SearchBar
+                  value={pendingSearch}
+                  onChange={setPendingSearch}
+                  placeholder="Search by name, FDH ID, username or email"
+                  loading={pendingSearchLoading}
+                  {...sharedProps}
+                />
                 <PerPageSelector pag={pendPag} onChange={handlePendPageSize} {...sharedProps} />
-
-                {pendingSearchActive && pendingSearchLoading && (
-                  <View style={{ flexDirection: "row", alignItems: "center", gap: 6, marginBottom: 10 }}>
-                    <ActivityIndicator size="small" color={PRIMARY} />
-                    <Text style={{ fontSize: 11, color: MUTED }}>Searching all records…</Text>
-                  </View>
-                )}
 
                 {/* Patients */}
                 <SectionCard title="Patient Approvals" count={filteredPatients.length} accentColor={PRIMARY} {...sharedProps}>
-                  <SearchBar
-                    value={patSearch}
-                    onChange={setPatSearch}
-                    placeholder="Search by name, ID or email"
-                    {...sharedProps}
-                  />
                   {filteredPatients.length === 0
                     ? <EmptyRow {...sharedProps} />
                     : filteredPatients.map((item, i) => (
@@ -908,8 +959,8 @@ export default function ApprovalsScreen() {
                           { label: "Joined",   value: formatDate(item.date) },
                         ]}
                         onAction={() => handleAccept(item, "Patient")}
-                        actionIcon="checkmark"
                         actionColor="#16A34A"
+                        actionLabel="Accept"
                         {...sharedProps}
                       />
                     ))
@@ -918,12 +969,6 @@ export default function ApprovalsScreen() {
 
                 {/* Doctors */}
                 <SectionCard title="Doctor Approvals" count={filteredDoctors.length} accentColor="#7C3AED" {...sharedProps}>
-                  <SearchBar
-                    value={docSearch}
-                    onChange={setDocSearch}
-                    placeholder="Search by name or ID"
-                    {...sharedProps}
-                  />
                   {filteredDoctors.length === 0
                     ? <EmptyRow {...sharedProps} />
                     : filteredDoctors.map((item, i) => (
@@ -950,12 +995,6 @@ export default function ApprovalsScreen() {
 
                 {/* Orgs */}
                 <SectionCard title="Organization / Other Approvals" count={filteredOrgs.length} accentColor="#EA580C" {...sharedProps}>
-                  <SearchBar
-                    value={orgSearch}
-                    onChange={setOrgSearch}
-                    placeholder="Search by name"
-                    {...sharedProps}
-                  />
                   {filteredOrgs.length === 0
                     ? <EmptyRow {...sharedProps} />
                     : filteredOrgs.map((item, i) => (
@@ -980,9 +1019,7 @@ export default function ApprovalsScreen() {
                   }
                 </SectionCard>
 
-                {!pendingSearchActive && (
-                  <PagBar pag={pendPag} onPage={handlePendPage} {...sharedProps} />
-                )}
+                <PagBar pag={pendPag} onPage={handlePendPage} {...sharedProps} />
               </>
             )}
 
@@ -992,20 +1029,15 @@ export default function ApprovalsScreen() {
                 <SearchBar
                   value={depSearch}
                   onChange={setDepSearch}
-                  placeholder="Search dependents"
+                  placeholder="Search dependents by FDH ID"
+                  loading={depSearchLoading}
                   {...sharedProps}
                 />
-                {depSearch && dependentsSearchLoading && (
-                  <View style={{ flexDirection: "row", alignItems: "center", gap: 6, marginBottom: 10 }}>
-                    <ActivityIndicator size="small" color={PRIMARY} />
-                    <Text style={{ fontSize: 11, color: MUTED }}>Searching all records…</Text>
-                  </View>
-                )}
                 <PerPageSelector
                   pag={depPag}
                   onChange={ps => {
                     setDepPag(prev => ({ ...prev, pageSize: ps, page: 1 }));
-                    fetchDependents(1, ps).then(r => {
+                    fetchDependents(1, ps, debouncedDepSearch).then(r => {
                       setDependents(r.items);
                       setDepPag(prev => ({ ...prev, total: r.total }));
                     });
@@ -1034,57 +1066,36 @@ export default function ApprovalsScreen() {
                     />
                   ))
                 }
-                {!depSearch && (
-                  <PagBar
-                    pag={depPag}
-                    onPage={p => {
-                      setDepPag(prev => ({ ...prev, page: p }));
-                      fetchDependents(p, depPag.pageSize).then(r => {
-                        setDependents(r.items);
-                        setDepPag(prev => ({ ...prev, total: r.total }));
-                      });
-                    }}
-                    {...sharedProps}
-                  />
-                )}
+                <PagBar
+                  pag={depPag}
+                  onPage={p => {
+                    setDepPag(prev => ({ ...prev, page: p }));
+                    fetchDependents(p, depPag.pageSize, debouncedDepSearch).then(r => {
+                      setDependents(r.items);
+                      setDepPag(prev => ({ ...prev, total: r.total }));
+                    });
+                  }}
+                  {...sharedProps}
+                />
               </SectionCard>
             )}
 
             {/* ── APPROVED TAB ── */}
             {tab === "approved" && (
               <SectionCard title="All Users" count={appPag.total} accentColor="#16A34A" {...sharedProps}>
-                {/* Server-search bar with Go button */}
-                <View style={[s.searchWrap, { backgroundColor: INPUT_BG, borderColor: BORDER }]}>
-                  <Ionicons name="search-outline" size={14} color={MUTED} />
-                  <TextInput
-                    style={[s.searchInput, { color: TEXT }]}
-                    placeholder="Search by name, FDH ID, role"
-                    placeholderTextColor={MUTED}
-                    value={appLocalSearch}
-                    onChangeText={setAppLocalSearch}
-                    onSubmitEditing={doAppSearch}
-                    returnKeyType="search"
-                  />
-                  {appLocalSearch.length > 0 && (
-                    <TouchableOpacity onPress={() => {
-                      setAppLocalSearch("");
-                      setAppSearch("");
-                      setAppPag(prev => ({ ...prev, page: 1 }));
-                      fetchApprovedUsers(1, appPag.pageSize, "").then(r => {
-                        setApprovedUsers(r.items);
-                        setAppPag(prev => ({ ...prev, total: r.total, page: 1 }));
-                      });
-                    }}>
-                      <Ionicons name="close-circle" size={14} color={MUTED} />
-                    </TouchableOpacity>
-                  )}
-                </View>
+                <SearchBar
+                  value={appSearch}
+                  onChange={setAppSearch}
+                  placeholder="Search by name, FDH ID, role"
+                  loading={appSearchLoading}
+                  {...sharedProps}
+                />
 
                 <PerPageSelector
                   pag={appPag}
                   onChange={ps => {
                     setAppPag(prev => ({ ...prev, pageSize: ps, page: 1 }));
-                    fetchApprovedUsers(1, ps, appSearch).then(r => {
+                    fetchApprovedUsers(1, ps, debouncedAppSearch).then(r => {
                       setApprovedUsers(r.items);
                       setAppPag(prev => ({ ...prev, total: r.total }));
                     });
@@ -1117,7 +1128,7 @@ export default function ApprovalsScreen() {
                   pag={appPag}
                   onPage={p => {
                     setAppPag(prev => ({ ...prev, page: p }));
-                    fetchApprovedUsers(p, appPag.pageSize, appSearch).then(r => {
+                    fetchApprovedUsers(p, appPag.pageSize, debouncedAppSearch).then(r => {
                       setApprovedUsers(r.items);
                       setAppPag(prev => ({ ...prev, total: r.total }));
                     });
@@ -1163,7 +1174,7 @@ function styles(colors: any, isDark: boolean) {
     countPill:   { borderRadius: 12, paddingHorizontal: 10, paddingVertical: 3 },
     countPillTxt:{ fontSize: 12, fontWeight: "700" },
     searchWrap:  { flexDirection: "row", alignItems: "center", gap: 8, borderWidth: 1, borderRadius: 9, paddingHorizontal: 11, marginBottom: 10 },
-    searchInput: { flex: 1, paddingVertical: 9, fontSize: 13, padding: 0 },
+    searchInput: { flex: 1, paddingVertical: 9, fontSize: 13 },
     searchBtn:   { paddingHorizontal: 10, paddingVertical: 5, borderRadius: 6 },
     searchBtnTxt:{ color: "#fff", fontSize: 12, fontWeight: "700" },
     perPageRow:  { flexDirection: "row", alignItems: "center", gap: 6, marginBottom: 14 },
@@ -1178,6 +1189,8 @@ function styles(colors: any, isDark: boolean) {
     cardTitle:   { fontSize: 15, fontWeight: "700" },
     cardSubtitle:{ fontSize: 11, marginTop: 2 },
     actionBtn:   { width: 38, height: 38, borderRadius: 10, alignItems: "center", justifyContent: "center", marginLeft: 8 },
+    actionBtnLabeled: { flexDirection: "row", alignItems: "center", gap: 5, paddingHorizontal: 12, height: 38, borderRadius: 10, marginLeft: 8 },
+    actionBtnLabeledTxt: { color: "#fff", fontSize: 13, fontWeight: "700" },
     cardInfoRow: { flexDirection: "row", flexWrap: "wrap", borderTopWidth: 1, marginTop: 12, paddingTop: 12, gap: 12 },
     cardInfoCol: { minWidth: "44%", flexGrow: 1 },
     cardInfoLabel:{ fontSize: 10, fontWeight: "700", letterSpacing: 0.4, marginBottom: 3 },

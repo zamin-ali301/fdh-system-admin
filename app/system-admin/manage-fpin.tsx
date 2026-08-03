@@ -17,8 +17,38 @@ import type { RootStackParamList } from "../../navigation/types";
 const API_BASE = "http://68.178.167.169/fdh";
 const API_VER  = "1";
 
-const getToken    = async () => { try { return await AsyncStorage.getItem("fdh_access_token"); } catch { return null; } };
-const authHeaders = async () => { const t = await getToken(); return { "Content-Type": "application/json", ...(t ? { Authorization: `Bearer ${t}` } : {}) }; };
+const getToken = async () => { try { return await AsyncStorage.getItem("fdh_access_token"); } catch { return null; } };
+const getApplicationId = async (): Promise<string> => {
+  try { return (await AsyncStorage.getItem("fdh_application_id")) ?? "1"; } catch { return "1"; }
+};
+const getUserId = async (): Promise<string | null> => {
+  try {
+    const raw = await AsyncStorage.getItem("fdh_user");
+    if (!raw) return null;
+    const user = JSON.parse(raw);
+    return user?.id ?? user?.Id ?? user?.userId ?? user?.UserId ?? null;
+  } catch { return null; }
+};
+const authHeaders = async () => {
+  const [t, appId] = await Promise.all([getToken(), getApplicationId()]);
+  return {
+    "Content-Type": "application/json",
+    "ApplicationId": appId,
+    ...(t ? { Authorization: `Bearer ${t}` } : {}),
+  };
+};
+
+const readErr = async (res: Response): Promise<string> => {
+  try {
+    const text = await res.text();
+    try {
+      const j = JSON.parse(text);
+      if (j?.errors && typeof j.errors === "object")
+        return Object.values(j.errors).flat().join(", ");
+      return j?.message ?? j?.Message ?? j?.error ?? j?.title ?? JSON.stringify(j);
+    } catch { return text || `HTTP ${res.status}`; }
+  } catch { return `HTTP ${res.status}`; }
+};
 
 export default function ManageFPinScreen() {
   type NavProp = NativeStackNavigationProp<RootStackParamList>;
@@ -43,19 +73,37 @@ export default function ManageFPinScreen() {
   const s = styles(colors, isDark);
 
   const handleSetPin = async () => {
-    if (!pin || pin.length !== 4) { Alert.alert("Invalid PIN", "Must be 4 digits."); return; }
-    if (pin !== confirm)           { Alert.alert("Mismatch",   "PINs don't match."); return; }
+    if (!/^\d{4}$/.test(pin)) { Alert.alert("Invalid PIN", "PIN must be exactly 4 digits."); return; }
+    if (pin !== confirm)      { Alert.alert("Mismatch",    "PINs don't match.");             return; }
+
+    const userId = await getUserId();
+    if (!userId) { Alert.alert("Error", "User not found. Please log in again."); return; }
+
     setLoading(true);
     try {
-      const res = await fetch(`${API_BASE}/api/v${API_VER}/Wallet/SetFPin`, {
-        method: "POST", headers: await authHeaders(),
-        body: JSON.stringify({ fPin: pin }),
+      const headers = await authHeaders();
+      const url = `${API_BASE}/api/v${API_VER}/Wallet/users/${userId}/fpin/set`;
+      const res = await fetch(url, {
+        method: "POST",
+        headers,
+        body: JSON.stringify({ fpin: pin }),
       });
-      if (!res.ok) throw new Error("Could not save PIN.");
+
+      if (!res.ok) {
+        if (res.status === 405) {
+          const allow = res.headers.get("Allow") ?? res.headers.get("allow");
+          console.log(`[manage-fpin] 405 on ${url} — Allow header:`, allow);
+        }
+        throw new Error(await readErr(res));
+      }
+
       Alert.alert("Done", "PIN saved.");
       setPin(""); setConfirm("");
-    } catch (e: any) { Alert.alert("Error", e?.message ?? "Could not save PIN."); }
-    finally { setLoading(false); }
+    } catch (e: any) {
+      Alert.alert("Error", e?.message ?? "Could not save PIN.");
+    } finally {
+      setLoading(false);
+    }
   };
 
   return (
@@ -96,7 +144,7 @@ export default function ManageFPinScreen() {
                 keyboardType="numeric"
                 maxLength={4}
                 value={pin}
-                onChangeText={setPin}
+                onChangeText={(v) => setPin(v.replace(/[^0-9]/g, ""))}
               />
               <TouchableOpacity onPress={() => setShowPin(v => !v)} style={s.eyeBtn}>
                 <Ionicons name={showPin ? "eye-off-outline" : "eye-outline"} size={18} color={MUTED} />
@@ -115,7 +163,7 @@ export default function ManageFPinScreen() {
                 keyboardType="numeric"
                 maxLength={4}
                 value={confirm}
-                onChangeText={setConfirm}
+                onChangeText={(v) => setConfirm(v.replace(/[^0-9]/g, ""))}
               />
               <TouchableOpacity onPress={() => setShowConfirm(v => !v)} style={s.eyeBtn}>
                 <Ionicons name={showConfirm ? "eye-off-outline" : "eye-outline"} size={18} color={MUTED} />

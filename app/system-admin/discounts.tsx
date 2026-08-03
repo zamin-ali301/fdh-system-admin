@@ -119,6 +119,53 @@ const fmtDate = (d: string | null | undefined) => {
   catch { return d; }
 };
 
+// Converts an mm/dd/yyyy (or m/d/yyyy) user-entered string, or a blank
+// string, into a valid ISO 8601 date string. Sending the raw "mm/dd/yyyy"
+// placeholder-format text (or an empty string coerced by `formDate ||
+// new Date().toISOString()`) as `effectiveFrom` was being rejected by the
+// backend — this was the root cause of "Add New Entry" failing.
+const toIsoDate = (input: string): string => {
+  const trimmed = input.trim();
+  if (!trimmed) return new Date().toISOString();
+
+  const parts = trimmed.split("/");
+  if (parts.length === 3) {
+    const mm = parseInt(parts[0], 10);
+    const dd = parseInt(parts[1], 10);
+    const yyyy = parseInt(parts[2], 10);
+    if (!isNaN(mm) && !isNaN(dd) && !isNaN(yyyy)) {
+      const d = new Date(yyyy, mm - 1, dd);
+      if (!isNaN(d.getTime())) return d.toISOString();
+    }
+  }
+
+  // Fallback: try parsing directly (handles already-ISO input)
+  const direct = new Date(trimmed);
+  if (!isNaN(direct.getTime())) return direct.toISOString();
+
+  // Last resort: today, so save never silently fails purely on date parsing
+  return new Date().toISOString();
+};
+
+// Returns true if a non-empty date string can't be parsed at all, so the
+// caller can stop and tell the user instead of quietly defaulting to today.
+const isUnparseableDate = (input: string): boolean => {
+  const trimmed = input.trim();
+  if (!trimmed) return false; // blank is allowed — defaults to now
+  const parts = trimmed.split("/");
+  if (parts.length === 3) {
+    const mm = parseInt(parts[0], 10);
+    const dd = parseInt(parts[1], 10);
+    const yyyy = parseInt(parts[2], 10);
+    if (!isNaN(mm) && !isNaN(dd) && !isNaN(yyyy)) {
+      const d = new Date(yyyy, mm - 1, dd);
+      if (!isNaN(d.getTime())) return false;
+    }
+  }
+  const direct = new Date(trimmed);
+  return isNaN(direct.getTime());
+};
+
 // ─── TAB DEFINITIONS ──────────────────────────────────────────────────────────
 const TABS = ["General Rule", "Corporate", "Partners"];
 
@@ -375,12 +422,16 @@ export default function DiscountsScreen() {
       Alert.alert("Validation", "Percentages must be numbers between 0 and 100.");
       return;
     }
+    if (isUnparseableDate(formDate)) {
+      Alert.alert("Validation", "Please enter a valid date in mm/dd/yyyy format.");
+      return;
+    }
     try {
       setModalLoading(true);
       const body = {
         fdhPercentage:     fdh,
         partnerPercentage: partner,
-        effectiveFrom:     formDate || new Date().toISOString(),
+        effectiveFrom:     toIsoDate(formDate),
         notes:             formNotes || null,
       };
       const res = await fetch(`${API_BASE}/api/v1/discount-rules/general`, {
@@ -412,12 +463,16 @@ export default function DiscountsScreen() {
       Alert.alert("Validation", "Percentages must be numbers between 0 and 100.");
       return;
     }
+    if (isUnparseableDate(formDate)) {
+      Alert.alert("Validation", "Please enter a valid date in mm/dd/yyyy format.");
+      return;
+    }
     try {
       setModalLoading(true);
       const body = {
         fdhPercentage:     fdh,
         partnerPercentage: partner,
-        effectiveFrom:     formDate || new Date().toISOString(),
+        effectiveFrom:     toIsoDate(formDate),
         notes:             formNotes || null,
       };
       const res = await fetch(
@@ -463,13 +518,17 @@ export default function DiscountsScreen() {
       Alert.alert("Validation", "Percentages must be numbers between 0 and 100.");
       return;
     }
+    if (isUnparseableDate(formDate)) {
+      Alert.alert("Validation", "Please enter a valid date in mm/dd/yyyy format.");
+      return;
+    }
     try {
       setModalLoading(true);
       const userId = await resolveUserId(userSearch.trim());
       const body = {
         fdhPercentage:     fdh,
         partnerPercentage: partner,
-        effectiveFrom:     formDate || new Date().toISOString(),
+        effectiveFrom:     toIsoDate(formDate),
         notes:             formNotes || null,
       };
       const res = await fetch(
@@ -1077,10 +1136,11 @@ export default function DiscountsScreen() {
               <View style={[s.revTop, { borderBottomColor: BORDER }]}>
                 <Text style={s.revTitle} numberOfLines={1}>{activeRevTitle}</Text>
                 <TouchableOpacity
+                  style={s.closeBtn}
                   onPress={() => setRevModalOpen(false)}
                   hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
                 >
-                  <Ionicons name="close" size={20} color={MUTED} />
+                  <Ionicons name="close" size={16} color="#B91C1C" />
                 </TouchableOpacity>
               </View>
 
@@ -1204,10 +1264,11 @@ export default function DiscountsScreen() {
                   </Text>
                 </View>
                 <TouchableOpacity
+                  style={s.closeBtn}
                   onPress={() => setModalOpen(false)}
                   hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
                 >
-                  <Ionicons name="close" size={22} color={MUTED} />
+                  <Ionicons name="close" size={18} color="#B91C1C" />
                 </TouchableOpacity>
               </View>
 
@@ -1244,6 +1305,9 @@ export default function DiscountsScreen() {
                     onChangeText={setFormDate}
                     autoCapitalize="none"
                   />
+                  <Text style={[s.fHint, { color: MUTED }]}>
+                    Leave blank to use today's date
+                  </Text>
                 </View>
 
                 {/* Percentages */}
@@ -1431,6 +1495,10 @@ function styles(colors: any, isDark: boolean) {
     emptyIcon:    { width: 60, height: 60, borderRadius: 16, alignItems: "center", justifyContent: "center", marginBottom: 4 },
     emptyTitle:   { fontSize: 15, fontWeight: "700", color: TEXT },
     emptyDesc:    { fontSize: 13, color: MUTED, textAlign: "center" },
+
+    // Close button — light red circular badge with dark red cross, shared by
+    // both the Revisions modal (Step 1) and the Add/Edit form modal (Step 2)
+    closeBtn:     { width: 28, height: 28, borderRadius: 14, backgroundColor: "#FEE2E2", alignItems: "center", justifyContent: "center" },
 
     // Revisions modal (Step 1)
     revTop:       { flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 14, paddingVertical: 12, borderBottomWidth: 1 },

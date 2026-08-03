@@ -1,27 +1,28 @@
 // app/system-admin/medical-cases.tsx
-import Ionicons from "react-native-vector-icons/Ionicons";
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import { useNavigation } from "@react-navigation/native";
+import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
-  Dimensions,
   FlatList,
   Modal,
+  Platform,
   ScrollView,
   StyleSheet,
   Text,
   TextInput,
   TouchableOpacity,
-  View,
+  View
 } from "react-native";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
+import Ionicons from "react-native-vector-icons/Ionicons";
 import { useLang } from "../../context/LangContext";
-import { useNavigation } from "@react-navigation/native";
-import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import type { RootStackParamList } from "../../navigation/types";
 
 const API_BASE = "http://68.178.167.169/fdh";
 const API_VER  = "1";
+const FILTER_SIDEBAR_WIDTH = 260;
 
 // ── Auth helpers ──────────────────────────────────────────────────────────────
 const getToken = async () => {
@@ -196,12 +197,13 @@ export default function MedicalCasesScreen() {
   const listRef = useRef<FlatList>(null);
 
   // ── Filters ───────────────────────────────────────────────────────────────
-  const [search,         setSearch]         = useState("");
-  const [statusFilter,   setStatusFilter]   = useState("All Cases");
-  const [typeFilter,     setTypeFilter]     = useState("All Types");
-  const [showStatusPick, setShowStatusPick] = useState(false);
-  const [showTypePick,   setShowTypePick]   = useState(false);
-  const [syncLoading,    setSyncLoading]    = useState(false);
+  const [search,       setSearch]       = useState("");
+  const [statusFilter, setStatusFilter] = useState("All Cases");
+  const [typeFilter,   setTypeFilter]   = useState("All Types");
+  const [filterOpen,   setFilterOpen]   = useState(false);
+  // Draft values live-edited inside the drawer; committed on "Apply Filters"
+  const [draftStatus,  setDraftStatus]  = useState("All Cases");
+  const [draftType,    setDraftType]    = useState("All Types");
 
   // ── Detail modal ──────────────────────────────────────────────────────────
   const [selected,   setSelected]   = useState<MedCase | null>(null);
@@ -291,6 +293,36 @@ export default function MedicalCasesScreen() {
     return nums;
   };
 
+  // ── Filter drawer helpers ────────────────────────────────────────────────
+  const activeFilterCount = [
+    statusFilter !== "All Cases" && statusFilter,
+    typeFilter   !== "All Types" && typeFilter,
+  ].filter(Boolean).length;
+
+  const openFilterDrawer = () => {
+    setDraftStatus(statusFilter);
+    setDraftType(typeFilter);
+    setFilterOpen(true);
+  };
+
+  const clearFilters = () => {
+    setDraftStatus("All Cases");
+    setDraftType("All Types");
+  };
+
+  const applyFilters = () => {
+    setStatusFilter(draftStatus);
+    setTypeFilter(draftType);
+    setPage(1);
+    setFilterOpen(false);
+  };
+
+  const Radio = ({ active }: { active: boolean }) => (
+    <View style={[s.radioOuter, active && { borderColor: PRIMARY }]}>
+      {active && <View style={[s.radioInner, { backgroundColor: PRIMARY }]} />}
+    </View>
+  );
+
   // ── Card renderer ─────────────────────────────────────────────────────────
   const renderCard = ({ item: c, index: idx }: { item: MedCase; index: number }) => (
     <TouchableOpacity
@@ -373,8 +405,8 @@ export default function MedicalCasesScreen() {
           <View style={[s.detailSheet, { backgroundColor: SURFACE }]}>
             <View style={[s.detailSheetHeader, { borderBottomColor: BORDER }]}>
               <Text style={[s.detailSheetTitle, { color: PRIMARY }]}>Case Details</Text>
-              <TouchableOpacity onPress={() => setDetailOpen(false)} style={[s.detailCloseBtn, { backgroundColor: INPUT_BG }]}>
-                <Ionicons name="close" size={16} color={MUTED} />
+              <TouchableOpacity onPress={() => setDetailOpen(false)} style={[s.detailCloseBtn, { backgroundColor: "#fca5a5"}]}>
+                <Ionicons name="close" size={16} color= "#b91c1c" />
               </TouchableOpacity>
             </View>
             <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: 30 }}>
@@ -397,37 +429,6 @@ export default function MedicalCasesScreen() {
     );
   };
 
-  // ── Filter picker ─────────────────────────────────────────────────────────
-  const FilterPicker = ({
-    visible, options, selected: sel, onSelect, onClose, title,
-  }: {
-    visible: boolean; options: string[]; selected: string;
-    onSelect: (v: string) => void; onClose: () => void; title: string;
-  }) => (
-    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
-      <View style={s.overlay}>
-        <View style={[s.sheet, { backgroundColor: SURFACE }]}>
-          <View style={[s.sheetHeader, { borderBottomColor: BORDER }]}>
-            <Text style={[s.sheetTitle, { color: TEXT }]}>{title}</Text>
-            <TouchableOpacity onPress={onClose} style={[s.closeBtn, { backgroundColor: INPUT_BG }]}>
-              <Ionicons name="close" size={16} color={MUTED} />
-            </TouchableOpacity>
-          </View>
-          {options.map(opt => (
-            <TouchableOpacity
-              key={opt}
-              style={[s.sheetOpt, { borderBottomColor: BORDER }, sel === opt && { backgroundColor: PRIMARY + "12" }]}
-              onPress={() => { onSelect(opt); onClose(); }}
-            >
-              <Text style={[s.sheetOptTxt, { color: sel === opt ? PRIMARY : TEXT }]}>{opt}</Text>
-              {sel === opt && <Ionicons name="checkmark-circle" size={18} color={PRIMARY} />}
-            </TouchableOpacity>
-          ))}
-        </View>
-      </View>
-    </Modal>
-  );
-
   // ── Main render ───────────────────────────────────────────────────────────
   return (
     <SafeAreaProvider>
@@ -444,10 +445,10 @@ export default function MedicalCasesScreen() {
           </View>
         </View>
 
-        {/* ── Search ── */}
-        <View style={[s.toolbarRow, { backgroundColor: SURFACE, borderBottomColor: BORDER }]}>
-          <View style={[s.searchWrap, { borderColor: BORDER, backgroundColor: INPUT_BG }]}>
-            <Ionicons name="search-outline" size={14} color={MUTED} />
+        {/* ── Search + filter icon (activity-log style) ── */}
+        <View style={[s.searchRow, { backgroundColor: SURFACE, borderBottomColor: BORDER }]}>
+          <View style={[s.searchBar, { borderColor: BORDER, backgroundColor: INPUT_BG }]}>
+            <Ionicons name="search-outline" size={16} color={MUTED} />
             <TextInput
               style={[s.searchInput, { color: TEXT }]}
               placeholder="Search cases"
@@ -457,41 +458,48 @@ export default function MedicalCasesScreen() {
             />
             {search.length > 0 && (
               <TouchableOpacity onPress={() => setSearch("")}>
-                <Ionicons name="close-circle" size={14} color={MUTED} />
+                <Ionicons name="close-circle" size={16} color={MUTED} />
               </TouchableOpacity>
             )}
           </View>
+          <TouchableOpacity onPress={openFilterDrawer} style={[s.filterIconBtn, { borderColor: BORDER, backgroundColor: INPUT_BG }]}>
+            <Ionicons name="options-outline" size={20} color={PRIMARY} />
+            {activeFilterCount > 0 && (
+              <View style={[s.filterBadge, { backgroundColor: PRIMARY }]}>
+                <Text style={s.filterBadgeText}>{activeFilterCount}</Text>
+              </View>
+            )}
+          </TouchableOpacity>
         </View>
 
-        {/* ── Filter chips ── */}
-        <View style={[s.filterRow, { backgroundColor: SURFACE, borderBottomColor: BORDER }]}>
-          <TouchableOpacity
-            style={[s.filterChip, { borderColor: statusFilter !== "All Cases" ? PRIMARY : BORDER, backgroundColor: INPUT_BG }]}
-            onPress={() => setShowStatusPick(true)}
+        {/* ── Active filter chips ── */}
+        {(statusFilter !== "All Cases" || typeFilter !== "All Types") && (
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            style={s.chipRow}
+            contentContainerStyle={{ paddingHorizontal: 14, gap: 8, paddingVertical: 6 }}
           >
             {statusFilter !== "All Cases" && (
-              <View style={[s.filterDot, { backgroundColor: statusColor(statusFilter) }]} />
+              <TouchableOpacity
+                style={[s.chip, { backgroundColor: PRIMARY + "15", borderColor: PRIMARY + "30" }]}
+                onPress={() => setStatusFilter("All Cases")}
+              >
+                <Text style={[s.chipText, { color: PRIMARY }]}>{statusFilter}</Text>
+                <Ionicons name="close" size={12} color={PRIMARY} />
+              </TouchableOpacity>
             )}
-            <Text style={[s.filterChipTxt, { color: statusFilter !== "All Cases" ? PRIMARY : TEXT }]} numberOfLines={1}>
-              {statusFilter}
-            </Text>
-            <Ionicons name="chevron-down" size={13} color={statusFilter !== "All Cases" ? PRIMARY : MUTED} />
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            style={[s.filterChip, { borderColor: typeFilter !== "All Types" ? PRIMARY : BORDER, backgroundColor: INPUT_BG }]}
-            onPress={() => setShowTypePick(true)}
-          >
-            <Text style={[s.filterChipTxt, { color: typeFilter !== "All Types" ? PRIMARY : TEXT }]} numberOfLines={1}>
-              {typeFilter}
-            </Text>
-            <Ionicons name="chevron-down" size={13} color={typeFilter !== "All Types" ? PRIMARY : MUTED} />
-          </TouchableOpacity>
-
-          <View style={[s.countChip, { backgroundColor: PRIMARY + "15" }]}>
-            <Text style={[s.countChipTxt, { color: PRIMARY }]}>{filtered.length} results</Text>
-          </View>
-        </View>
+            {typeFilter !== "All Types" && (
+              <TouchableOpacity
+                style={[s.chip, { backgroundColor: PRIMARY + "15", borderColor: PRIMARY + "30" }]}
+                onPress={() => setTypeFilter("All Types")}
+              >
+                <Text style={[s.chipText, { color: PRIMARY }]}>{typeFilter}</Text>
+                <Ionicons name="close" size={12} color={PRIMARY} />
+              </TouchableOpacity>
+            )}
+          </ScrollView>
+        )}
 
         {/* ── Content ── */}
         {loading ? (
@@ -579,10 +587,56 @@ export default function MedicalCasesScreen() {
           />
         )}
 
-        {/* Modals */}
+        {/* ── Detail modal ── */}
         <DetailModal />
-        <FilterPicker visible={showStatusPick} options={FILTER_OPTIONS} selected={statusFilter} onSelect={setStatusFilter} onClose={() => setShowStatusPick(false)} title="Filter by Status" />
-        <FilterPicker visible={showTypePick}   options={TYPE_OPTIONS}   selected={typeFilter}   onSelect={setTypeFilter}   onClose={() => setShowTypePick(false)}   title="Filter by Type" />
+
+        {/* ── Right filter drawer (activity-log style) ── */}
+        <Modal visible={filterOpen} transparent animationType="fade" onRequestClose={() => setFilterOpen(false)}>
+          <TouchableOpacity style={s.backdrop} activeOpacity={1} onPress={() => setFilterOpen(false)} />
+          <View style={[s.filterDrawer, { backgroundColor: SURFACE }]}>
+            <View style={[s.drawerHeader, { borderBottomColor: BORDER }]}>
+              <Text style={[s.drawerTitle, { color: TEXT }]}>Filters</Text>
+              <TouchableOpacity onPress={clearFilters}>
+                <Text style={[s.clearAllText, { color: PRIMARY }]}>Clear all</Text>
+              </TouchableOpacity>
+              <TouchableOpacity onPress={() => setFilterOpen(false)} style={{ marginLeft: 12 }}>
+                <Ionicons name="close" size={22} color={TEXT} />
+              </TouchableOpacity>
+            </View>
+
+            <ScrollView showsVerticalScrollIndicator={false} style={{ flex: 1 }}>
+              <View style={s.filterSection}>
+                <Text style={[s.filterSectionTitle, { color: MUTED }]}>STATUS</Text>
+                {FILTER_OPTIONS.map(opt => (
+                  <TouchableOpacity key={opt} style={s.filterOption} onPress={() => setDraftStatus(opt)}>
+                    <Radio active={draftStatus === opt} />
+                    <Text style={[s.filterOptionText, { color: TEXT }]}>{opt}</Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
+
+              <View style={[s.filterDivider, { backgroundColor: BORDER }]} />
+
+              <View style={s.filterSection}>
+                <Text style={[s.filterSectionTitle, { color: MUTED }]}>TYPE</Text>
+                {TYPE_OPTIONS.map(opt => (
+                  <TouchableOpacity key={opt} style={s.filterOption} onPress={() => setDraftType(opt)}>
+                    <Radio active={draftType === opt} />
+                    <Text style={[s.filterOptionText, { color: TEXT }]}>{opt}</Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
+
+              <View style={{ height: 24 }} />
+            </ScrollView>
+
+            <View style={[s.drawerFooter, { borderTopColor: BORDER }]}>
+              <TouchableOpacity style={[s.applyBtn, { backgroundColor: PRIMARY }]} onPress={applyFilters}>
+                <Text style={s.applyBtnText}>Apply Filters</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </Modal>
 
       </SafeAreaView>
     </SafeAreaProvider>
@@ -605,15 +659,35 @@ function styles(colors: any, isDark: boolean) {
     backBox:     { width: 34, height: 34, borderRadius: 8, alignItems: "center", justifyContent: "center" },
     headerTitle: { fontSize: 15, fontWeight: "700" },
     headerSub:   { fontSize: 11, marginTop: 1 },
-    toolbarRow:  { flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 12, paddingVertical: 10, borderBottomWidth: 1 },
-    searchWrap:  { flexDirection: "row", alignItems: "center", gap: 8, flex: 1, borderWidth: 1, borderRadius: 8, paddingHorizontal: 12, paddingVertical: 9 },
-    searchInput: { flex: 1, fontSize: 13, padding: 0 },
-    filterRow:     { flexDirection: "row", gap: 8, paddingHorizontal: 12, paddingVertical: 10, borderBottomWidth: 1, alignItems: "center" },
-    filterChip:    { flexDirection: "row", alignItems: "center", gap: 6, flex: 1, borderWidth: 1, borderRadius: 8, paddingHorizontal: 12, paddingVertical: 8 },
-    filterDot:     { width: 7, height: 7, borderRadius: 4 },
-    filterChipTxt: { fontSize: 12, fontWeight: "500", flex: 1 },
-    countChip:     { borderRadius: 8, paddingHorizontal: 10, paddingVertical: 7 },
-    countChipTxt:  { fontSize: 11, fontWeight: "700" },
+
+    // Search row + filter icon (matches activity-log)
+    searchRow: {
+      flexDirection: "row", alignItems: "center", gap: 8,
+      paddingHorizontal: 12, paddingVertical: 10, borderBottomWidth: 1,
+    },
+    searchBar: {
+      flex: 1, flexDirection: "row", alignItems: "center", gap: 8,
+      borderWidth: 1, borderRadius: 10, paddingHorizontal: 10, paddingVertical: 9,
+    },
+    searchInput: { flex: 1, fontSize: 14, padding: 0 },
+    filterIconBtn: {
+      width: 38, height: 38, borderRadius: 10, borderWidth: 1,
+      alignItems: "center", justifyContent: "center",
+    },
+    filterBadge: {
+      position: "absolute", top: -2, right: -2, width: 16, height: 16,
+      borderRadius: 8, alignItems: "center", justifyContent: "center",
+    },
+    filterBadgeText: { fontSize: 9, color: "#fff", fontWeight: "700" },
+
+    // Active filter chips
+    chipRow: { flexGrow: 0 },
+    chip: {
+      flexDirection: "row", alignItems: "center", gap: 4,
+      borderRadius: 20, paddingHorizontal: 10, paddingVertical: 5, borderWidth: 1,
+    },
+    chipText: { fontSize: 12, fontWeight: "600" },
+
     cardList: { paddingHorizontal: 12, paddingTop: 10, paddingBottom: 10, gap: 10 },
     card: { borderRadius: 12, borderWidth: 1, paddingHorizontal: 14, paddingTop: 12, paddingBottom: 0, overflow: "hidden" },
     cardTopRow: { flexDirection: "row", alignItems: "center", gap: 8, marginBottom: 10 },
@@ -654,20 +728,46 @@ function styles(colors: any, isDark: boolean) {
     retryBtn:  { paddingHorizontal: 18, paddingVertical: 8, borderRadius: 8, marginTop: 4 },
     retryTxt:  { color: "#fff", fontWeight: "600", fontSize: 13 },
     overlay:     { flex: 1, justifyContent: "flex-end", backgroundColor: "rgba(0,0,0,0.5)" },
-    sheet:       { borderTopLeftRadius: 20, borderTopRightRadius: 20, padding: 20, paddingBottom: 36 },
-    sheetHeader: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: 14, paddingBottom: 12, borderBottomWidth: 1 },
-    sheetTitle:  { fontSize: 15, fontWeight: "800" },
-    closeBtn:    { width: 28, height: 28, borderRadius: 8, alignItems: "center", justifyContent: "center" },
-    sheetOpt:    { flexDirection: "row", justifyContent: "space-between", alignItems: "center", paddingVertical: 14, borderBottomWidth: 0.5 },
-    sheetOptTxt: { fontSize: 14, fontWeight: "500" },
     detailSheet: { borderTopLeftRadius: 20, borderTopRightRadius: 20, padding: 20, paddingBottom: 0, maxHeight: "85%" },
     detailSheetHeader: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", paddingBottom: 16, borderBottomWidth: 1, marginBottom: 4 },
     detailSheetTitle: { fontSize: 18, fontWeight: "800" },
-    detailCloseBtn:   { width: 28, height: 28, borderRadius: 8, alignItems: "center", justifyContent: "center" },
+    detailCloseBtn:   { width: 28, height: 28, borderRadius: 16, alignItems: "center", justifyContent: "center" },
     detailRow: { paddingVertical: 13, borderBottomWidth: 0.5 },
     detailLabel: { fontSize: 10, fontWeight: "700", textTransform: "uppercase", letterSpacing: 0.5, marginBottom: 5 },
     detailVal: { fontSize: 14, fontWeight: "500" },
     detailStatusPill: { alignSelf: "flex-start", borderWidth: 1, borderRadius: 6, paddingHorizontal: 10, paddingVertical: 4 },
     detailStatusTxt: { fontSize: 12, fontWeight: "700" },
+
+    // Right filter drawer (activity-log style)
+    backdrop: { position: "absolute", top: 0, left: 0, right: 0, bottom: 0, backgroundColor: "rgba(0,0,0,0.45)" },
+    filterDrawer: {
+      position: "absolute", top: 0, right: 0, bottom: 0,
+      width: FILTER_SIDEBAR_WIDTH,
+      paddingTop: Platform.OS === "android" ? 40 : 54,
+      shadowColor: "#000", shadowOffset: { width: 4, height: 0 },
+      shadowOpacity: 0.18, shadowRadius: 16, elevation: 24,
+    },
+    drawerHeader: {
+      flexDirection: "row", alignItems: "center",
+      paddingHorizontal: 16, paddingBottom: 14,
+      borderBottomWidth: 1, marginBottom: 4, gap: 8,
+    },
+    drawerTitle:  { fontSize: 16, fontWeight: "800", flex: 1 },
+    clearAllText: { fontSize: 13, fontWeight: "600" },
+    drawerFooter: { padding: 14, borderTopWidth: 1 },
+    applyBtn:     { borderRadius: 10, paddingVertical: 13, alignItems: "center" },
+    applyBtnText: { color: "#fff", fontSize: 15, fontWeight: "700" },
+
+    filterSection:      { paddingHorizontal: 16, paddingVertical: 12 },
+    filterSectionTitle: { fontSize: 10, fontWeight: "800", letterSpacing: 0.8, marginBottom: 10 },
+    filterOption:        { flexDirection: "row", alignItems: "center", gap: 10, paddingVertical: 7 },
+    filterOptionText:    { fontSize: 14 },
+    radioOuter: {
+      width: 18, height: 18, borderRadius: 9, borderWidth: 2,
+      borderColor: isDark ? "#334155" : "#D1D5DB",
+      alignItems: "center", justifyContent: "center",
+    },
+    radioInner: { width: 8, height: 8, borderRadius: 4 },
+    filterDivider: { height: 1 },
   });
 }

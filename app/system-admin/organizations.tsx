@@ -255,7 +255,7 @@ export default function OrganizationsScreen() {
                 hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
                 style={s.detailCloseBtn}
               >
-                <Ionicons name="close" size={20} color={isDark ? "#94A3B8" : "#6B7280"} />
+                <Ionicons name="close" size={20} color={isDark ? "#fca5a5" : "#b91c1c"} />
               </TouchableOpacity>
             </View>
 
@@ -503,7 +503,7 @@ export default function OrganizationsScreen() {
           <TouchableOpacity style={s.backdrop} activeOpacity={1} onPress={() => setNavOpen(false)} />
           <View style={[s.navDrawer, { backgroundColor: isDark ? "#0F172A" : "#FFFFFF" }]}>
             <View style={s.drawerHeader}>
-              <Image source={require("../../assets/images/icon.png")} style={{ width: 32, height: 32 }} resizeMode="contain" />
+              <Image source={require("../../assets/images/icon.jpeg")} style={{ width: 32, height: 32 }} resizeMode="contain" />
               <View style={{ flex: 1, marginLeft: 10 }}>
                 <Text style={s.drawerTitle}>FDH Admin</Text>
                 <Text style={s.drawerSubtitle}>System Administrator</Text>
@@ -713,7 +713,7 @@ function styles(colors: any, isDark: boolean) {
     },
     detailCloseBtn: {
       width: 32, height: 32, borderRadius: 16,
-      backgroundColor: isDark ? "#1E293B" : "#F3F4F6",
+      backgroundColor:"#fca5a5",
       alignItems: "center", justifyContent: "center",
       marginLeft: 8, marginTop: 2,
     },

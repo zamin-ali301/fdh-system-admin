@@ -112,6 +112,11 @@ interface UserRecord {
 const PER_PAGE_OPTIONS = [10, 20, 50];
 type NavProp = NativeStackNavigationProp<RootStackParamList>;
 
+const ROLE_COLORS: Record<string, { bg: string; bgDark: string; text: string; textDark: string }> = {
+  "Patient":          { bg: "#EFF6FF", bgDark: "#1E3A5F", text: "#2563EB", textDark: "#93C5FD" },
+  "Sub-System Admin": { bg: "#F0FDF4", bgDark: "#1A2E1A", text: "#15803D", textDark: "#86EFAC" },
+};
+
 export default function BlockUsersScreen() {
   const navigation = useNavigation<NavProp>();
   const { colors, theme } = useLang();
@@ -351,18 +356,75 @@ export default function BlockUsersScreen() {
 
   const totalPages = Math.max(1, Math.ceil(totalCount / perPage));
 
+  // ── FIX: block/unblock is failing with the same generic message no matter
+  // the payload shape — that means our previous fix never actually got past
+  // the first attempt (it only kept retrying when the error text contained
+  // a "role" keyword, and this generic message doesn't). It also means the
+  // failure might not be about the "role" field at all — it could be the
+  // endpoint name/casing (every other working endpoint here, e.g.
+  // GetAllUsers, is PascalCase, while block-user/unblock-user is kebab-case),
+  // a missing "reason" field some admin actions require, or a permissions
+  // issue on the account. So this now tries every endpoint-name/body
+  // combination unconditionally (no early break) and logs each attempt's
+  // real status + raw response in dev, so the actual cause is visible
+  // instead of being masked by a generic alert.
+  const attemptToggleBlock = async (isBlocked: boolean, appId: string, headers: any) => {
+    const target = confirmTarget!;
+    const endpoints = isBlocked
+      ? ["unblock-user", "UnblockUser", "unblockUser"]
+      : ["block-user", "BlockUser", "blockUser"];
+
+    const bodies: Record<string, any>[] = [
+      { username: target.username, role: target.role, applicationId: Number(appId) },
+      { username: target.username, roleName: target.role, applicationId: Number(appId) },
+      { userId: target.userId, role: target.role, applicationId: Number(appId) },
+      { userId: target.userId, roleName: target.role, applicationId: Number(appId) },
+      {
+        username: target.username, userId: target.userId,
+        role: target.role, roleName: target.role,
+        reason: isBlocked ? "Unblocked by admin" : "Blocked by admin",
+        applicationId: Number(appId),
+      },
+    ];
+
+    const attempts: { endpoint: string; status: number; err: string }[] = [];
+
+    for (const endpoint of endpoints) {
+      for (const body of bodies) {
+        try {
+          const res = await fetch(`${API_BASE}/api/v1/SystemAdmin/${endpoint}`, {
+            method: "POST",
+            headers,
+            body: JSON.stringify(body),
+          });
+          if (res.ok) return;
+          const err = await readErr(res);
+          attempts.push({ endpoint, status: res.status, err });
+          if (__DEV__) console.log(`[BlockUsers] POST ${endpoint} (${res.status}) body=`, body, "→", err);
+        } catch (e: any) {
+          attempts.push({ endpoint, status: 0, err: e?.message ?? "Network error" });
+        }
+      }
+    }
+
+    if (__DEV__) console.log("[BlockUsers] all attempts failed:", attempts);
+
+    // Prefer surfacing a status code that isn't a generic 500, since that's
+    // more likely to point at auth/permissions rather than payload shape.
+    const authIssue = attempts.find(a => a.status === 401 || a.status === 403);
+    if (authIssue) {
+      throw new Error(`${authIssue.err} (you may not have permission to ${isBlocked ? "unblock" : "block"} this role)`);
+    }
+    throw new Error(attempts[0]?.err ?? "Action failed");
+  };
+
   const handleToggleBlock = async () => {
     if (!confirmTarget) return;
     try {
       setConfirmLoading(true);
-      const appId    = await getAppId();
-      const endpoint = confirmTarget.isBlocked ? "unblock-user" : "block-user";
-      const res = await fetch(`${API_BASE}/api/v1/SystemAdmin/${endpoint}`, {
-        method: "POST",
-        headers: await authHeaders(),
-        body: JSON.stringify({ username: confirmTarget.username, applicationId: Number(appId) }),
-      });
-      if (!res.ok) throw new Error(await readErr(res));
+      const appId = await getAppId();
+      const headers = await authHeaders();
+      await attemptToggleBlock(confirmTarget.isBlocked, appId, headers);
       setConfirmOpen(false);
       setConfirmTarget(null);
       allUsersRef.current = [];
@@ -373,6 +435,7 @@ export default function BlockUsersScreen() {
     } finally { setConfirmLoading(false); }
   };
 
+
   const pageNums = () => {
     const nums: number[] = [];
     const start = Math.max(1, page - 1);
@@ -381,32 +444,58 @@ export default function BlockUsersScreen() {
     return nums;
   };
 
-  const renderRow = ({ item: r, index: idx }: { item: UserRecord; index: number }) => {
-    const rowNum = (page - 1) * perPage + idx + 1;
+  const roleStyle = (role: string) => {
+    const preset = ROLE_COLORS[role];
+    if (!preset) return { bg: PRI + "12", text: PRI };
+    return { bg: isDark ? preset.bgDark : preset.bg, text: isDark ? preset.textDark : preset.text };
+  };
+
+  // ── Card renderer ─────────────────────────────────────────────────────────
+  const renderCard = ({ item: r, index: idx }: { item: UserRecord; index: number }) => {
+    const rc = roleStyle(r.role);
     return (
-      <View style={[s.row, idx % 2 === 0 ? s.rowEven : s.rowOdd]}>
-        <View style={s.colNum}>
-          <Text style={[s.numTxt, { color: MUTED }]}>{rowNum}</Text>
-        </View>
-        <View style={s.colMain}>
-          <Text style={[s.nameText, { color: TEXT }]} numberOfLines={1}>{r.name}</Text>
-          <Text style={[s.subText,  { color: MUTED }]} numberOfLines={1}>{r.fdhId}</Text>
-          <Text style={[s.subText,  { color: MUTED }]} numberOfLines={1}>{r.email}</Text>
-        </View>
-        <View style={s.colRole}>
-          <View style={[s.rolePill,
-            r.role === "Patient"          ? { backgroundColor: isDark ? "#1E3A5F" : "#EFF6FF" } :
-            r.role === "Sub-System Admin" ? { backgroundColor: isDark ? "#1a2e1a" : "#F0FDF4" } :
-                                           { backgroundColor: PRI + "12" }
-          ]}>
-            <Text style={[s.roleTxt,
-              r.role === "Patient"          ? { color: isDark ? "#93C5FD" : "#2563EB" } :
-              r.role === "Sub-System Admin" ? { color: isDark ? "#86EFAC" : "#15803D" } :
-                                             { color: PRI }
-            ]} numberOfLines={1}>{r.role}</Text>
+      <TouchableOpacity
+        style={[s.card, { backgroundColor: CARD, borderColor: BORDER }]}
+        onPress={() => { setConfirmTarget(r); setConfirmOpen(true); }}
+        activeOpacity={0.7}
+      >
+        {/* Top row: index + role badge + status badge */}
+        <View style={s.cardTopRow}>
+          <View style={[s.cardIndexBadge, { backgroundColor: PRI + "18" }]}>
+            <Text style={[s.cardIndexTxt, { color: PRI }]}>{(page - 1) * perPage + idx + 1}</Text>
+          </View>
+          <View style={[s.rolePill, { backgroundColor: rc.bg }]}>
+            <Text style={[s.roleTxt, { color: rc.text }]} numberOfLines={1}>{r.role}</Text>
+          </View>
+          <View style={{ flex: 1 }} />
+          <View style={[s.statusPill, { backgroundColor: (r.isBlocked ? "#EF4444" : "#22C55E") + "18" }]}>
+            <View style={[s.statusDot, { backgroundColor: r.isBlocked ? "#EF4444" : "#22C55E" }]} />
+            <Text style={[s.statusTxt, { color: r.isBlocked ? "#EF4444" : "#22C55E" }]} numberOfLines={1}>
+              {r.isBlocked ? "BLOCKED" : "ACTIVE"}
+            </Text>
           </View>
         </View>
-        <View style={s.colAction}>
+
+        {/* Avatar + name + FDH ID */}
+        <View style={s.cardMidRow}>
+          <View style={[s.cardAvatar, { backgroundColor: PRI + "18" }]}>
+            <Text style={[s.cardAvatarTxt, { color: PRI }]}>{r.name.charAt(0).toUpperCase()}</Text>
+          </View>
+          <View style={{ flex: 1 }}>
+            <Text style={[s.cardName, { color: TEXT }]} numberOfLines={1}>{r.name}</Text>
+            <Text style={[s.cardFdhId, { color: MUTED }]} numberOfLines={1}>{r.fdhId}</Text>
+          </View>
+        </View>
+
+        {/* Email */}
+        <View style={s.cardEmailRow}>
+          <Ionicons name="mail-outline" size={11} color={MUTED} />
+          <Text style={[s.cardEmailTxt, { color: MUTED }]} numberOfLines={1}>{r.email}</Text>
+        </View>
+
+        {/* Bottom row: action button */}
+        <View style={[s.cardBottomRow, { borderTopColor: BORDER }]}>
+          <View style={{ flex: 1 }} />
           <TouchableOpacity
             style={[s.actionBtn, r.isBlocked ? s.unblockBtn : s.blockBtn]}
             onPress={() => { setConfirmTarget(r); setConfirmOpen(true); }}
@@ -414,23 +503,14 @@ export default function BlockUsersScreen() {
           >
             <Ionicons
               name={r.isBlocked ? "lock-open-outline" : "ban-outline"}
-              size={11} color="#fff"
+              size={12} color="#fff"
             />
             <Text style={s.actionTxt}>{r.isBlocked ? "Unblock" : "Block"}</Text>
           </TouchableOpacity>
         </View>
-      </View>
+      </TouchableOpacity>
     );
   };
-
-  const TableHeader = () => (
-    <View style={[s.tableHead, { backgroundColor: isDark ? "#0F172A" : "#F8FAFC", borderBottomColor: BORDER }]}>
-      <View style={s.colNum}><Text style={[s.headTxt, { color: MUTED }]}>#</Text></View>
-      <View style={s.colMain}><Text style={[s.headTxt, { color: MUTED }]}>Name / FDH ID</Text></View>
-      <View style={s.colRole}><Text style={[s.headTxt, { color: MUTED }]}>Role</Text></View>
-      <View style={s.colAction}><Text style={[s.headTxt, { color: MUTED }]}>Action</Text></View>
-    </View>
-  );
 
   const Pagination = () => (
     <View style={[s.footer, { backgroundColor: CARD, borderTopColor: BORDER }]}>
@@ -546,53 +626,49 @@ export default function BlockUsersScreen() {
           </View>
         </View>
 
-        {/* Table */}
-        <View style={[s.tableWrap, { backgroundColor: CARD, borderColor: BORDER }]}>
-          {loading ? (
-            <View style={s.centered}>
-              <ActivityIndicator size="large" color={PRI} />
-              <Text style={[s.centeredTxt, { color: MUTED }]}>Loading users…</Text>
+        {/* Cards */}
+        {loading ? (
+          <View style={s.centered}>
+            <ActivityIndicator size="large" color={PRI} />
+            <Text style={[s.centeredTxt, { color: MUTED }]}>Loading users…</Text>
+          </View>
+        ) : error ? (
+          <View style={s.centered}>
+            <View style={[s.errIcon, { backgroundColor: "#FEF2F2" }]}>
+              <Ionicons name="cloud-offline-outline" size={28} color="#EF4444" />
             </View>
-          ) : error ? (
-            <View style={s.centered}>
-              <View style={[s.errIcon, { backgroundColor: "#FEF2F2" }]}>
-                <Ionicons name="cloud-offline-outline" size={28} color="#EF4444" />
-              </View>
-              <Text style={[s.errTitle, { color: TEXT }]}>Failed to Load</Text>
-              <Text style={[s.centeredTxt, { color: MUTED }]}>{error}</Text>
-              <TouchableOpacity
-                style={[s.retryBtn, { backgroundColor: PRI }]}
-                onPress={() => { allUsersRef.current = []; setClientPaging(false); fetchUsers(); }}
-              >
-                <Ionicons name="refresh-outline" size={14} color="#fff" />
-                <Text style={s.retryTxt}>Try Again</Text>
-              </TouchableOpacity>
-            </View>
-          ) : (
-            <FlatList
-              ref={listRef}
-              data={users}
-              keyExtractor={r => r.userId || r.username || Math.random().toString()}
-              renderItem={renderRow}
-              ListHeaderComponent={<TableHeader />}
-              stickyHeaderIndices={[0]}
-              showsVerticalScrollIndicator={false}
-              contentContainerStyle={{ flexGrow: 1 }}
-              ListEmptyComponent={
-                <View style={s.centered}>
-                  <View style={[s.errIcon, { backgroundColor: isDark ? "#1E293B" : "#F8FAFC" }]}>
-                    <Ionicons name="people-outline" size={28} color={isDark ? "#334155" : "#CBD5E1"} />
-                  </View>
-                  <Text style={[s.errTitle, { color: TEXT }]}>No Users Found</Text>
-                  <Text style={[s.centeredTxt, { color: MUTED }]}>
-                    {search ? "Try a different search term." : "No users available."}
-                  </Text>
+            <Text style={[s.errTitle, { color: TEXT }]}>Failed to Load</Text>
+            <Text style={[s.centeredTxt, { color: MUTED }]}>{error}</Text>
+            <TouchableOpacity
+              style={[s.retryBtn, { backgroundColor: PRI }]}
+              onPress={() => { allUsersRef.current = []; setClientPaging(false); fetchUsers(); }}
+            >
+              <Ionicons name="refresh-outline" size={14} color="#fff" />
+              <Text style={s.retryTxt}>Try Again</Text>
+            </TouchableOpacity>
+          </View>
+        ) : (
+          <FlatList
+            ref={listRef}
+            data={users}
+            keyExtractor={r => r.userId || r.username || Math.random().toString()}
+            renderItem={renderCard}
+            showsVerticalScrollIndicator={false}
+            contentContainerStyle={s.cardList}
+            ListEmptyComponent={
+              <View style={s.centered}>
+                <View style={[s.errIcon, { backgroundColor: isDark ? "#1E293B" : "#F8FAFC" }]}>
+                  <Ionicons name="people-outline" size={28} color={isDark ? "#334155" : "#CBD5E1"} />
                 </View>
-              }
-              ListFooterComponent={totalCount > 0 ? <Pagination /> : null}
-            />
-          )}
-        </View>
+                <Text style={[s.errTitle, { color: TEXT }]}>No Users Found</Text>
+                <Text style={[s.centeredTxt, { color: MUTED }]}>
+                  {search ? "Try a different search term." : "No users available."}
+                </Text>
+              </View>
+            }
+            ListFooterComponent={totalCount > 0 ? <Pagination /> : null}
+          />
+        )}
 
         {/* Confirm Modal */}
         <Modal visible={confirmOpen} transparent animationType="fade" onRequestClose={() => setConfirmOpen(false)}>
@@ -621,8 +697,13 @@ export default function BlockUsersScreen() {
                 <TouchableOpacity
                   onPress={() => setConfirmOpen(false)}
                   hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                  style={{
+                    width: 30, height: 30, borderRadius: 18,
+                    backgroundColor: "#fca5a5",
+                    alignItems: "center", justifyContent: "center",
+                  }}
                 >
-                  <Ionicons name="close" size={22} color={MUTED} />
+                  <Text style={{ fontSize: 18, color:"#b91c1c" ,alignItems:"center", justifyContent: "center"}}>×</Text>
                 </TouchableOpacity>
               </View>
               <View style={[s.mDivider, { backgroundColor: isDark ? "#1E293B" : "#F1F5F9" }]} />
@@ -720,25 +801,32 @@ function styles(colors: any, isDark: boolean) {
     searchRow: { paddingHorizontal: 14, paddingVertical: 10, borderBottomWidth: 1 },
     searchWrap: { flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 12, paddingVertical: 10, borderRadius: 10, borderWidth: 1 },
     searchInput: { flex: 1, fontSize: 13, padding: 0 },
-    tableWrap: { flex: 1, marginHorizontal: 14, marginVertical: 12, borderRadius: 14, borderWidth: 1, overflow: "hidden" },
-    tableHead: { flexDirection: "row", alignItems: "center", paddingHorizontal: 12, paddingVertical: 10, borderBottomWidth: 1 },
-    headTxt: { fontSize: 11, fontWeight: "700", letterSpacing: 0.4, textTransform: "uppercase" },
-    colNum:    { width: 28 },
-    colMain:   { flex: 1, paddingRight: 8 },
-    colRole:   { width: 100, alignItems: "flex-start" },
-    colAction: { width: 72, alignItems: "flex-end" },
-    row:     { flexDirection: "row", alignItems: "center", paddingHorizontal: 12, paddingVertical: 11 },
-    rowEven: { backgroundColor: isDark ? "#131C2E" : "#FFFFFF" },
-    rowOdd:  { backgroundColor: isDark ? "#0F172A" : "#F9FAFB" },
-    numTxt:   { fontSize: 11, fontWeight: "600" },
-    nameText: { fontSize: 13, fontWeight: "700", marginBottom: 2 },
-    subText:  { fontSize: 11, lineHeight: 16 },
+
+    // ── Card list ─────────────────────────────────────────────────────────
+    cardList: { paddingHorizontal: 14, paddingTop: 12, paddingBottom: 10, gap: 10 },
+    card: { borderRadius: 12, borderWidth: 1, paddingHorizontal: 14, paddingTop: 12, paddingBottom: 0, overflow: "hidden" },
+    cardTopRow: { flexDirection: "row", alignItems: "center", gap: 8, marginBottom: 10 },
+    cardIndexBadge: { width: 22, height: 22, borderRadius: 6, alignItems: "center", justifyContent: "center", flexShrink: 0 },
+    cardIndexTxt:   { fontSize: 10, fontWeight: "800" },
+    statusPill: { flexDirection: "row", alignItems: "center", gap: 5, borderRadius: 20, paddingHorizontal: 9, paddingVertical: 4 },
+    statusDot:  { width: 5, height: 5, borderRadius: 3 },
+    statusTxt:  { fontSize: 9, fontWeight: "800" },
+    cardMidRow: { flexDirection: "row", alignItems: "center", gap: 10, marginBottom: 8 },
+    cardAvatar:    { width: 36, height: 36, borderRadius: 18, alignItems: "center", justifyContent: "center", flexShrink: 0 },
+    cardAvatarTxt: { fontSize: 14, fontWeight: "800" },
+    cardName:   { fontSize: 13, fontWeight: "700" },
+    cardFdhId:  { fontSize: 11, marginTop: 2 },
+    cardEmailRow: { flexDirection: "row", alignItems: "center", gap: 5, marginBottom: 10 },
+    cardEmailTxt: { fontSize: 11, flex: 1 },
+    cardBottomRow: { flexDirection: "row", alignItems: "center", justifyContent: "flex-end", borderTopWidth: 1, paddingVertical: 9, marginTop: 2, gap: 8 },
+
     rolePill: { borderRadius: 5, paddingHorizontal: 7, paddingVertical: 3, alignSelf: "flex-start" },
     roleTxt:  { fontSize: 10, fontWeight: "700" },
-    actionBtn: { flexDirection: "row", alignItems: "center", gap: 4, borderRadius: 6, paddingHorizontal: 9, paddingVertical: 6 },
+    actionBtn: { flexDirection: "row", alignItems: "center", gap: 4, borderRadius: 6, paddingHorizontal: 10, paddingVertical: 7 },
     blockBtn:   { backgroundColor: "#EF4444" },
     unblockBtn: { backgroundColor: "#22C55E" },
     actionTxt:  { color: "#fff", fontSize: 11, fontWeight: "700" },
+
     footer: { paddingHorizontal: 14, paddingVertical: 12, borderTopWidth: 1, gap: 8 },
     footCount:       { fontSize: 11 },
     pageRow:         { flexDirection: "row", alignItems: "center", gap: 4, flexWrap: "wrap" },

@@ -10,7 +10,6 @@ import SplashVideoScreen from "./app/SplashVideo";
 import ForgotPasswordScreen from "./screens/ForgotPasswordScreen";
 import LoginScreen from "./screens/LoginScreen";
 import SignupScreen from "./screens/SignupScreen";
-
 // ── Main (shared with Corporate Admin) ───────────────────────────────────────
 import InsuranceScreen from "./screens/InsuranceScreen";
 import PanelScreen from "./screens/PanelScreen";
@@ -46,7 +45,28 @@ import AddSubAdminScreen from "./app/corporate-admin/add-sub-admin";
 import ApiSettingsScreen from "./app/corporate-admin/api-settings";
 import CoverlettersScreen from "./app/corporate-admin/cover-letters";
 import CorporateAdminHomeScreen from "./app/corporate-admin/home";
+import ReportsAnalyticsScreen from "./app/corporate-admin/reports-analytics";
 import SubAdminDashboardScreen from "./app/corporate-admin/sub-admin-dashboard";
+
+//--Hospital Admin (unique screens only) --//
+import CreateAdminScreen from "./app/hospital-admin/create-admin";
+import DepartmentsScreen from "./app/hospital-admin/departments";
+import DoctorsScreen from "./app/hospital-admin/doctors";
+import FinancialDashboardScreen from "./app/hospital-admin/financial-dashboard";
+import HospitalAdminHomeScreen from "./app/hospital-admin/home";
+import HospitalProfileScreen from "./app/hospital-admin/hospital-profile";
+import HospitalWalletScreen from "./app/hospital-admin/hospital-wallet";
+import InvoicesScreen from "./app/hospital-admin/invoices";
+import IssuedGOPScreen from "./app/hospital-admin/issued-gop";
+import MyApprovalsScreen from "./app/hospital-admin/my-approvals";
+import MyCasesScreen from "./app/hospital-admin/my-cases";
+import PreIntimationStatusScreen from "./app/hospital-admin/pre-intimation-status";
+import PreIntimationsScreen from "./app/hospital-admin/pre-intimations";
+import RequestWithdrawalScreen from "./app/hospital-admin/request-withdrawal";
+import ServicesListScreen from "./app/hospital-admin/services-list";
+import ServicesManagementScreen from "./app/hospital-admin/services-management";
+import ServicesStatusScreen from "./app/hospital-admin/services-status";
+import ShareAccessScreen from "./app/hospital-admin/share-access";
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 import type { RootStackParamList } from "./navigation/types";
@@ -107,6 +127,28 @@ export default function App() {
             <Stack.Screen name="SubAdminDashboard"  component={SubAdminDashboardScreen} />
             <Stack.Screen name="AddSubAdmin"        component={AddSubAdminScreen} />
             <Stack.Screen name="ApiSettings"        component={ApiSettingsScreen} />
+            <Stack.Screen name="ReportsAnalytics"        component={ReportsAnalyticsScreen} />
+
+            {/* ── Hospital Admin (unique screens only) ── */}
+            <Stack.Screen name="HospitalAdminHome"  component={HospitalAdminHomeScreen} />
+            <Stack.Screen name="Departments"        component={DepartmentsScreen} />
+            <Stack.Screen name="Doctors"            component={DoctorsScreen} />
+            <Stack.Screen name="CreateAdmin"        component={CreateAdminScreen} />
+            <Stack.Screen name="PreIntimations"     component={PreIntimationsScreen} />
+            <Stack.Screen name="Invoices"           component={InvoicesScreen} />
+            <Stack.Screen name="PreIntimationStatus" component={PreIntimationStatusScreen} />
+            <Stack.Screen name="IssuedGOP" component={IssuedGOPScreen} />
+            <Stack.Screen name="FinancialDashboard" component={FinancialDashboardScreen} />
+            <Stack.Screen name="MyApprovals" component={MyApprovalsScreen} />
+            <Stack.Screen name="ShareAccess" component={ShareAccessScreen} />
+            <Stack.Screen name="ServicesManagement" component={ServicesManagementScreen} />
+            <Stack.Screen name="ServicesList" component={ServicesListScreen} />
+            <Stack.Screen name="ServicesStatus" component={ServicesStatusScreen} />
+            <Stack.Screen name="RequestWithdrawal" component={RequestWithdrawalScreen} />
+            <Stack.Screen name="HospitalWallet" component={HospitalWalletScreen} />
+            <Stack.Screen name="MyCases" component={MyCasesScreen} />
+            <Stack.Screen name="HospitalProfile" component={HospitalProfileScreen} />
+
           </Stack.Navigator>
         </NavigationContainer>
       </ThemeLanguageProvider>

@@ -55,10 +55,33 @@ export const CORPORATE_NAV_ITEMS: NavItem[] = [
   { label: "Cover Letter",      icon: "document-text-outline",    route: "CoverLetters" },
   { label: "Reports",           icon: "bar-chart-outline",        route: "Reports"},
   { label: "API Settings",      icon: "code-slash-outline",       route: "ApiSettings" },
+  { label: "Reports Analytics", icon: "analytics-outline",        route: "ReportsAnalytics" },
 ];
 
 export const CORPORATE_NAV_BOTTOM: NavItem[] = [
   { label: "Settings", icon: "settings-outline", route: "Settings" },
   { label: "Profile",  icon: "person-outline",   route: "Profile" },
   { label: "Logout",   icon: "log-out-outline",  route: "Login", danger: true },
+];
+
+export const HOSPITAL_NAV_ITEMS: NavItem[] = [
+  { label: "Home",      icon: "home-outline",          route: "HospitalAdminHome" },
+  { label: "Departments", icon: "business-outline",      route: "Departments" },
+  { label: "Doctors",     icon: "medkit-outline",          route: "Doctors" },
+  { label: "Create Admin", icon: "person-add-outline",     route: "CreateAdmin" },
+  { label: "Pre-Intimations", icon: "notifications-outline", route: "PreIntimations" },
+  { label: "Invoices",     icon: "receipt-outline",         route: "Invoices" },
+  { label: "Financial Dashboard",      icon: "bar-chart-outline",       route: "FinancialDashboard" },
+  { label: "Pre Intimation Status", icon: "alert-circle-outline", route: "PreIntimationStatus" },
+  { label: "Issued GOP", icon: "alert-circle-outline", route: "IssuedGOP" },
+  { label: "Financial Dashboard", icon: "bar-chart-outline", route: "FinancialDashboard" },
+  { label: "My Approvals", icon: "checkmark-circle-outline", route: "MyApprovals" },
+  { label: "Share Access", icon: "share-social-outline", route: "ShareAccess" },
+  { label: "Services Management", icon: "construct-outline", route: "ServicesManagement" },
+  { label:"Services List", icon:"document-text-outline", route:"ServicesList" },
+  { label: "Services Status", icon:"document-text-outline", route:"ServicesStatus" },
+  { label: "Request Withdrawal", icon:"cash-outline", route:"RequestWithdrawal" },
+  { label: "Hospital Wallet", icon:"wallet-outline", route:"HospitalWallet" },
+  { label: "My Cases", icon:"file-tray-full-outline", route:"MyCases" },
+  { label: "Hospital Profile", icon:"person-outline", route:"HospitalProfile" },
 ];

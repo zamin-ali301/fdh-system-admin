@@ -553,12 +553,12 @@ export default function ActivityLogScreen() {
                 <TouchableOpacity
                   onPress={() => setDetailOpen(false)}
                   style={{
-                    width: 30, height: 30, borderRadius: 6,
-                    backgroundColor: isDark ? "#1E293B" : "#F1F5F9",
+                    width: 30, height: 30, borderRadius: 18,
+                    backgroundColor: "#fca5a5",
                     alignItems: "center", justifyContent: "center",
                   }}
                 >
-                  <Text style={{ fontSize: 18, color: MUTED_COLOR, lineHeight: 20 }}>×</Text>
+                  <Text style={{ fontSize: 18, color:"#b91c1c" ,alignItems:"center", justifyContent: "center"}}>×</Text>
                 </TouchableOpacity>
               </View>
 
@@ -749,7 +749,7 @@ export default function ActivityLogScreen() {
           <TouchableOpacity style={s.backdrop} activeOpacity={1} onPress={() => setNavOpen(false)} />
           <View style={[s.navDrawer, { backgroundColor: isDark ? "#0F172A" : "#FFFFFF" }]}>
             <View style={s.drawerHeader}>
-              <Image source={require("../../assets/images/icon.png")} style={{ width: 32, height: 32 }} resizeMode="contain" />
+              <Image source={require("../../assets/images/icon.jpeg")} style={{ width: 32, height: 32 }} resizeMode="contain" />
               <View style={{ flex: 1, marginLeft: 10 }}>
                 <Text style={[s.drawerTitle, { marginBottom: 0 }]}>FDH Admin</Text>
                 <Text style={s.drawerSubtitle}>System Administrator</Text>

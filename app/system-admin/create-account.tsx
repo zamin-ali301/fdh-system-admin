@@ -23,6 +23,7 @@ import type { RootStackParamList } from "../../navigation/types";
 
 const NETWORKS = ["Jazz", "Zong", "Telenor", "Ufone", "Warid"];
 const API_BASE = "http://68.178.167.169/fdh";
+const GENDERS = ["Male", "Female", "Other"];
 
 const ADMIN_ROLES = [
   "System Admin",
@@ -167,7 +168,8 @@ export default function CreateAccountScreen() {
   const [confirmPassword, setConfirmPassword] = useState("");
   const [network, setNetwork]                 = useState("");
   const [phone, setPhone]                     = useState("");
-  const [address, setAddress]                 = useState("");
+  const [gender, setGender]     = useState("");
+  const [genderOpen, setGenderOpen] = useState(false);
   const [fdhIdType, setFdhIdType]             = useState<"CNIC" | "Passport" | "">("");
   const [fdhIdValue, setFdhIdValue]           = useState("");
   const [passportLocation, setPassportLocation] = useState("");
@@ -222,6 +224,7 @@ export default function CreateAccountScreen() {
   const validate = () => {
     if (!selectedRole)       return "Please select an admin role.";
     if (!fullName.trim())    return "Full Name is required.";
+    if (!gender)              return "Please select a gender.";
     if (!email.trim())       return "Email is required.";
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return "Please enter a valid email address.";
     if (!dob.trim())         return "Date of Birth is required.";
@@ -232,7 +235,6 @@ export default function CreateAccountScreen() {
     if (!phone.trim())       return "Phone Number is required.";
     if (phone.replace(/\D/g, "").length < 10)
       return "Phone number must contain at least 10 digits.";
-    if (!address.trim())     return "Address is required.";
     if (!fdhIdType)          return "Please select CNIC or Passport.";
     if (!fdhIdValue.trim())  return `${fdhIdType} number is required.`;
     if (fdhIdType === "CNIC" && fdhIdValue.length !== 13)
@@ -280,8 +282,8 @@ export default function CreateAccountScreen() {
         phoneNumber:   phone.trim(),
         email:         email.trim().toLowerCase(),
         password, dateOfBirth: formattedDate, mobileAlias,
-        address:       address.trim(),
-        gender:        "Other",
+        gender,
+        address:       "N/A",
         applicationId: applicationId ?? 1, // system-wide default per API spec
         ...(fdhIdType === "CNIC"
           ? { cnic: fdhIdValue.trim() }
@@ -421,6 +423,41 @@ export default function CreateAccountScreen() {
             />
           </View>
 
+          {/* ── GENDER ── */}
+          <View style={[s.fieldFull, { zIndex: 998 }]}>
+            <Text style={s.label}>Gender <Text style={s.req}>*</Text></Text>
+            <TouchableOpacity
+              style={[s.input, s.dropdown]}
+              onPress={() => setGenderOpen(v => !v)}
+              activeOpacity={0.8}
+            >
+              <Text style={[s.dropText, !gender && s.dropPh]} numberOfLines={1}>
+                {gender || "Select Gender"}
+              </Text>
+              <Ionicons
+                name={genderOpen ? "chevron-up" : "chevron-down"}
+                size={16}
+                color={isDark ? "#64748B" : "#9CA3AF"}
+              />
+            </TouchableOpacity>
+            {genderOpen && (
+              <View style={s.dropList}>
+                {GENDERS.map(g => (
+                  <TouchableOpacity
+                    key={g}
+                    style={[s.dropItem, gender === g && s.dropItemActive]}
+                    onPress={() => { setGender(g); setGenderOpen(false); }}
+                  >
+                    <Text style={[s.dropItemText, gender === g && s.dropItemTextActive]}>{g}</Text>
+                    {gender === g && (
+                      <Ionicons name="checkmark" size={16} color={colors.primary ?? "#2563EB"} />
+                    )}
+                  </TouchableOpacity>
+                ))}
+              </View>
+            )}
+          </View>
+
           {/* ── EMAIL | DOB ── */}
           <View style={s.row}>
             <View style={s.half}>
@@ -536,18 +573,6 @@ export default function CreateAccountScreen() {
                 placeholderTextColor={isDark ? "#475569" : "#9CA3AF"}
               />
             </View>
-          </View>
-
-          {/* ── ADDRESS ── */}
-          <View style={s.fieldFull}>
-            <Text style={s.label}>Address <Text style={s.req}>*</Text></Text>
-            <TextInput
-              style={s.input}
-              value={address}
-              onChangeText={setAddress}
-              placeholder="Full address"
-              placeholderTextColor={isDark ? "#475569" : "#9CA3AF"}
-            />
           </View>
 
           {/* ── FDH ID ── */}

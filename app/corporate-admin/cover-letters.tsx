@@ -35,7 +35,7 @@ import { Colors, useThemeLanguage } from "../../context/LangContext";
 // ─────────────────────────────────────────────────────────────────────────────
 const BASE_URL          = "http://68.178.167.169/fdh";
 const API_VER           = "v1";
-const PAGE_SIZE_OPTIONS = [10, 25, 50, 100];
+const PAGE_SIZE_OPTIONS = [10, 20, 30, 50];
 const FILTER_W          = 260;
 const MAX_FETCH_ROWS    = 500;
 const BATCH_SIZE        = 100;

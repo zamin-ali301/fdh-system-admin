@@ -48,4 +48,28 @@ export type RootStackParamList = {
   CorporateReports:   undefined;
   CorporateProfile:   undefined;
   ApiSettings:        undefined;
+  ReportsAnalytics:  undefined;
+
+  // ── Hospital Admin ──────────────────────────────────────────────────────────
+  HospitalAdminHome: undefined;
+  // These three are hospital-scoped: they need the current hospital's org ID
+  // to know which hospital's data to fetch. Optional because a screen can
+  // still fall back to AsyncStorage's "fdh_hospital_id" if no param is passed.
+  Departments:        { hospitalId?: string | number } | undefined;
+  Doctors:            { hospitalId?: string | number } | undefined;
+  HospitalProfile:    { hospitalId?: string | number } | undefined;
+  CreateAdmin: undefined;
+  PreIntimations:  undefined;
+  Invoices:          undefined;
+  FinancialDashboard: undefined;
+  PreIntimationStatus: undefined;
+  IssuedGOP: undefined;
+  MyApprovals: undefined;
+  ShareAccess: undefined;
+  ServicesManagement: undefined;
+  ServicesList: undefined;
+  ServicesStatus: undefined;
+  RequestWithdrawal: undefined;
+  HospitalWallet: { hospitalId: number } | undefined;
+  MyCases: undefined;
 };
